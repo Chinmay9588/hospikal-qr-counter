@@ -89,6 +89,23 @@
   .photoBtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;
     border:1px solid var(--line);background:#f7f9fb;color:var(--primary);font-weight:650;font-size:14px;cursor:pointer}
   .photoHint{font-size:11.5px;color:var(--muted);flex:1;min-width:150px;line-height:1.35}
+  /* continuous-mode switch */
+  .swRow{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);cursor:pointer}
+  .swRow input{position:absolute;opacity:0;width:0;height:0;min-height:0}
+  .sw{flex:none;width:44px;height:26px;border-radius:99px;background:#cbd5e1;position:relative;transition:background .15s;margin-top:1px}
+  .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;
+    box-shadow:0 1px 3px rgba(16,24,40,.3);transition:transform .15s}
+  .swRow input:checked + .sw{background:var(--primary-2)}
+  .swRow input:checked + .sw::after{transform:translateX(18px)}
+  .swRow input:focus-visible + .sw{outline:2px solid var(--primary-2);outline-offset:2px}
+  .swTxt{font-size:12px;color:var(--muted);line-height:1.4}
+  .swTxt b{color:var(--text);font-weight:700;display:block;font-size:13px}
+  /* scan confirmation card */
+  .lockPill{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;
+    padding:3px 9px;border-radius:99px;background:#eef4fa;color:var(--primary-2);margin-bottom:8px}
+  .lockPill.open{background:var(--green-s);color:var(--green)}
+  .nextBtn{width:100%;margin-top:10px;border-radius:12px;background:var(--primary);color:#fff;font-weight:800;font-size:16px;min-height:52px;box-shadow:var(--sh)}
+  .lockNote{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.4}
   .dot{width:9px;height:9px;border-radius:50%;background:#b6c2cf;flex:none}
   .dot.on{background:#1faa4b;box-shadow:0 0 0 3px rgba(31,170,75,.18)}
   .dot.err{background:var(--red)}
@@ -141,6 +158,12 @@
       <input id="photoInput" type="file" accept="image/*" capture="environment" class="sr">
       <span class="photoHint">Works even when the live camera is blocked — take or pick a photo of the label.</span>
     </div>
+    <label class="swRow" for="contMode">
+      <input type="checkbox" id="contMode">
+      <span class="sw" aria-hidden="true"></span>
+      <span class="swTxt"><b>Continuous Mode (3s cooldown)</b>
+        Off by default — one scan counts exactly 1 unit, then the camera locks until you tap <b style="display:inline">Scan Next</b>. Turn on only if you need to scan many labels back to back.</span>
+    </label>
   </div>
 
   <div id="scanIdle" class="card idle">No scans yet. Each QR label holds only the product name.</div>
@@ -369,7 +392,7 @@
 
   var STORE_KEY = 'qrStockCounter.v1';
   var LOW_AT = 3;              // stock <= 3 counts as "low stock"
-  var COOLDOWN_MS = 2000;      // ignore the same code for 2s after a scan
+  var COOLDOWN_MS = 3000;      // Continuous Mode: ignore the same code for 3s after a scan
   var HIST_MAX = 1000;         // transactions kept for reports
 
   var SEED = ['Medical Spill Kit','Eye Wash Bottle','Patient Safety Belt','Smoke Detector',
@@ -392,7 +415,7 @@
   function intOf(v){ var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : 0; }
 
   /* ---------- state + persistence ---------- */
-  var state = { products: [], history: [], mode: 'add' };
+  var state = { products: [], history: [], mode: 'add', continuous: false };
 
   function load(){
     var raw = null;
@@ -412,6 +435,7 @@
           });
           state.history = Array.isArray(d.history) ? d.history.slice(0, HIST_MAX) : [];
           state.mode = d.mode === 'reduce' ? 'reduce' : 'add';
+          state.continuous = d.continuous === true;   // Single-Scan Lock is the default
           backfillTotals(d.products);
           ensureSeed();
           save();
@@ -623,9 +647,10 @@
     }
     save();
     lastScan = null;
+    if (typeof unlockScanner === 'function') unlockScanner();   // an undo frees the scanner too
     renderAll();
     renderLastScan();
-    toast('Undone: ' + last.name + ' ' + fmtDelta(-last.delta), 'ok');
+    toast('Undone: ' + last.name + ' ' + fmtDelta(-last.delta) + ' → now ' + (p ? p.stock : last.stock - last.delta), 'ok');
     buzz(true);
   }
 
@@ -830,6 +855,7 @@
     }
 
     scanning = true;
+    scanLocked = false; scanPaused = false;
     identifyRunningCamera();
     setCam('on', 'Camera active — ready to scan');
     setCamLabel();
@@ -857,6 +883,7 @@
       try { scanner.clear(); } catch(e){}
     }
     scanner = null; scanning = false; camFacing = ''; camName = '';
+    scanLocked = false; scanPaused = false;
     resetReader();
     if (!quiet) { setCam('idle', 'Camera off'); setCamLabel(); }
   }
@@ -893,6 +920,7 @@
       if (!scanner) scanner = new Html5Qrcode('reader', { verbose: false });
       await scanner.start({ facingMode: mode }, SCAN_CFG, onDecoded, function(){});
       scanning = true; starting = false; camIdx = -1;
+      scanLocked = false; scanPaused = false;
       identifyRunningCamera();
       if (!camFacing) camFacing = camFacingOverride || (mode === 'user' ? 'front' : 'rear');
       setCam('on', 'Camera active — ready to scan');
@@ -959,16 +987,55 @@
     }
   });
 
+  /* ---------- Single-Scan Lock -----------------------------------------
+     Default behaviour: one decoded QR counts exactly one unit, then the
+     camera is paused until the user taps "Scan Next". That makes a double
+     or triple count impossible, even if the decoder fires on several
+     consecutive video frames. Continuous Mode (opt-in) swaps the lock for
+     a 3-second per-code cooldown instead.                                 */
+  var scanLocked = false, scanPaused = false;
+
+  function lockScanner(){
+    if (state.continuous) return;
+    scanLocked = true;
+    if (scanner && scanning && !scanPaused) {
+      try {
+        if (typeof scanner.pause === 'function') { scanner.pause(true); scanPaused = true; }
+      } catch(e){ scanPaused = false; }
+    }
+    if (scanning) setCam('on', scanPaused ? 'Locked — tap Scan Next' : 'Counted — tap Scan Next');
+  }
+
+  function unlockScanner(){
+    scanLocked = false;
+    lastCode = ''; lastCodeAt = 0;
+    if (scanner && scanning && scanPaused) {
+      try { if (typeof scanner.resume === 'function') scanner.resume(); } catch(e){}
+      scanPaused = false;
+    }
+    if (scanning) setCam('on', 'Camera active — ready to scan');
+  }
+
+  function scanNext(){
+    unlockScanner();
+    lastScan = null;
+    $('unknownCard').classList.add('hidden');
+    renderLastScan();
+    if (scanning) toast('Ready — point at the next label.', null, 1500);
+  }
+
   function onDecoded(text, fromPhoto){
+    if (scanLocked && !fromPhoto) return;          // frames that arrive before pause() lands
     var code = String(text == null ? '' : text).trim();
     if (!code) return;
     var now = Date.now();
-    // 2s cooldown stops one live frame counting twice; a photo scan is always deliberate.
-    if (!fromPhoto && code === lastCode && (now - lastCodeAt) < COOLDOWN_MS) return;
+    // Continuous Mode only: 3s cooldown per code. A photo scan is always deliberate.
+    if (state.continuous && !fromPhoto && code === lastCode && (now - lastCodeAt) < COOLDOWN_MS) return;
     lastCode = code; lastCodeAt = now;
 
     var p = findByName(code);
     if (!p) {
+      lockScanner();
       beep(false); buzz(false);
       lastScan = null;
       renderLastScan();
@@ -976,13 +1043,29 @@
       return;
     }
     $('unknownCard').classList.add('hidden');
+    lockScanner();                                 // lock first, then count exactly one unit
     var delta = state.mode === 'add' ? 1 : -1;
     var entry = applyDelta(p, delta, fromPhoto ? 'photo' : 'scan');
-    if (!entry) return;                     // blocked at zero; toast already shown
+    if (!entry) {                                  // blocked at zero; toast already shown
+      lastScan = { productId: p.id, name: p.name, delta: 0, stock: p.stock, blocked: true };
+      renderLastScan();
+      return;
+    }
     beep(true); buzz(true);
     lastScan = { productId: p.id, name: p.name, delta: entry.delta, stock: entry.stock };
     renderLastScan();
   }
+
+  /* ---------- Continuous Mode toggle ---------- */
+  $('contMode').addEventListener('change', function(){
+    state.continuous = this.checked;
+    save();
+    if (state.continuous) unlockScanner();         // leaving lock mode releases any hold
+    renderLastScan();
+    toast(state.continuous
+      ? 'Continuous Mode on — same label re-counts after 3 seconds.'
+      : 'Single-Scan Lock on — one scan counts 1, then tap Scan Next.', 'ok', 3000);
+  });
 
   function showUnknown(code){
     var box = $('unknownCard');
@@ -994,46 +1077,83 @@
       if (findByName(code)) { toast('Already added.', 'warn'); box.classList.add('hidden'); return; }
       addProduct(code, 0);
       box.classList.add('hidden');
-      toast('Added “' + code + '” — scan again to count it.', 'ok');
+      if (!state.continuous) unlockScanner();
+      toast('Added “' + code + '” — scan it again to count it.', 'ok');
     });
     box.appendChild(b);
+    if (!state.continuous) {
+      var n = el('button', 'nextBtn', '▶ Scan Next');
+      n.addEventListener('click', scanNext);
+      box.appendChild(n);
+    }
     box.classList.remove('hidden');
   }
 
-  /* ---------- Last Scan Result card ---------- */
+  /* ---------- Scan Confirmation card ---------- */
   function renderLastScan(){
     var box = $('lastCard');
-    if (!lastScan) { box.classList.add('hidden'); $('scanIdle').classList.toggle('hidden', !!state.history.length); return; }
+    $('contMode').checked = !!state.continuous;
+
+    if (!lastScan) {
+      box.classList.add('hidden');
+      var idle = $('scanIdle');
+      idle.classList.remove('hidden');
+      idle.textContent = !state.history.length
+        ? 'No scans yet. Each QR label holds only the product name.'
+        : (state.continuous
+            ? 'Continuous Mode — point at a label; the same code re-counts after 3 seconds.'
+            : 'Ready — point at the next product label. One scan counts exactly 1.');
+      return;
+    }
     $('scanIdle').classList.add('hidden');
+
     var p = findById(lastScan.productId);
     var stock = p ? p.stock : lastScan.stock;
     var adding = state.mode === 'add';
-    box.className = 'card lastCard ' + (lastScan.delta > 0 ? 'add' : 'red');
-    box.innerHTML = '';
-    box.appendChild(el('div', 'nm', lastScan.name));
-    box.appendChild(el('div', 'act', lastScan.delta > 0 ? fmtDelta(lastScan.delta) + ' Added' : Math.abs(lastScan.delta) + ' Reduced'));
-    box.appendChild(el('div', 'bigNum', String(stock)));
-    box.appendChild(el('div', 'bigLbl', 'Remaining stock'));
+    var blocked = !!lastScan.blocked;
 
-    var row = el('div', 'qtyRow');
-    [1, 5].forEach(function(n){
-      var d = adding ? n : -n;
-      var b = el('button', '', fmtDelta(d));
-      b.addEventListener('click', function(){
+    box.className = 'card lastCard ' + (blocked ? 'red' : lastScan.delta > 0 ? 'add' : 'red');
+    box.innerHTML = '';
+
+    if (!state.continuous) {
+      box.appendChild(el('div', 'lockPill', scanLocked ? '🔒 Scan locked — 1 counted' : '✓ Counted'));
+    }
+    box.appendChild(el('div', 'nm', lastScan.name));
+    box.appendChild(el('div', 'act', blocked
+      ? '⚠ OUT OF STOCK — nothing was reduced'
+      : lastScan.delta > 0 ? fmtDelta(lastScan.delta) + ' Added' : Math.abs(lastScan.delta) + ' Reduced'));
+    box.appendChild(el('div', 'bigNum', String(stock)));
+    box.appendChild(el('div', 'bigLbl', blocked ? 'Remaining stock (unchanged)' : 'New remaining stock'));
+
+    if (!blocked) {
+      var row = el('div', 'qtyRow');
+      var bulk = el('button', '', (adding ? '+5 Qty' : '–5 Qty'));
+      bulk.title = adding ? 'Add 5 more of this product' : 'Reduce this product by 5 more';
+      bulk.addEventListener('click', function(){
         var prod = findById(lastScan.productId);
         if (!prod) return;
-        var e2 = applyDelta(prod, d, 'quick');
+        var e2 = applyDelta(prod, adding ? 5 : -5, 'quick');
         if (!e2) return;
         lastScan = { productId: prod.id, name: prod.name, delta: e2.delta, stock: e2.stock };
         beep(true); buzz(true);
         renderLastScan();
       });
-      row.appendChild(b);
-    });
-    var u = el('button', 'undo', '↩ Undo');
-    u.addEventListener('click', undoLast);
-    row.appendChild(u);
-    box.appendChild(row);
+      row.appendChild(bulk);
+
+      var u = el('button', 'undo', '↩ Undo Last Scan');
+      u.addEventListener('click', function(){ undoLast(); });
+      row.appendChild(u);
+      box.appendChild(row);
+    }
+
+    if (!state.continuous) {
+      var next = el('button', 'nextBtn', '▶ Scan Next');
+      next.addEventListener('click', scanNext);
+      box.appendChild(next);
+      box.appendChild(el('div', 'lockNote', scanning
+        ? 'The camera is paused so this label cannot be counted twice. Tap Scan Next to carry on.'
+        : 'Tap Scan Next to clear this result and scan another label.'));
+    }
     box.classList.remove('hidden');
   }
 

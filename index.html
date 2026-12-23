@@ -74,7 +74,19 @@
   .modeBtn[aria-pressed="true"].add{background:var(--green);border-color:var(--green);color:#fff}
   .modeBtn[aria-pressed="true"].red{background:var(--red);border-color:var(--red);color:#fff}
   .camWrap{padding:12px}
-  #reader{width:100%;max-width:420px;margin:0 auto;border-radius:10px;overflow:hidden;background:#0d1b26;min-height:190px;display:flex;align-items:center;justify-content:center}
+  #readerWrap{position:relative;width:100%;max-width:420px;margin:0 auto;border-radius:10px}
+  #readerWrap.tappable{cursor:pointer}
+  #reader{width:100%;border-radius:10px;overflow:hidden;background:#0d1b26;min-height:190px;display:flex;align-items:center;justify-content:center}
+  /* The overlay never swallows the tap — it passes straight through to #readerWrap. */
+  #pauseOv{position:absolute;inset:0;pointer-events:none;border-radius:10px;background:rgba(7,17,26,.68);
+    display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;z-index:2}
+  #pauseOv .povBox{color:#fff}
+  #pauseOv .povTitle{display:block;font-size:15px;font-weight:800;letter-spacing:.2px}
+  #pauseOv .povSub{display:block;margin-top:6px;font-size:13.5px;font-weight:650;color:#cfe3f5}
+  #pauseOv .povTap{display:inline-block;margin-top:12px;padding:9px 18px;border-radius:999px;background:#fff;color:#123b63;
+    font-weight:800;font-size:13.5px;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+  @keyframes povPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+  #pauseOv .povTap{animation:povPulse 1.6s ease-in-out infinite}
   #reader video{width:100%!important;display:block}
   #readerIdle{color:#8fa3b4;font-size:13px;text-align:center;padding:30px 16px}
   .camRow{display:flex;align-items:center;gap:10px;margin-top:12px;flex-wrap:wrap}
@@ -145,7 +157,14 @@
   </div>
 
   <div class="card camWrap">
-    <div id="reader"><div id="readerIdle">Camera is off.<br>Tap <b>Start Camera</b> and point at a product QR label.</div></div>
+    <div id="readerWrap" class="tappable" role="button" tabindex="0" aria-label="Scanner screen — tap to start the camera or to scan the next label">
+      <div id="reader"><div id="readerIdle">Camera is off.<br><b>Tap this screen</b> to start the rear camera.</div></div>
+      <div id="pauseOv" class="hidden"><div class="povBox">
+        <span class="povTitle">⏸ Scanner paused</span>
+        <span class="povSub">Tap screen to scan next</span>
+        <span class="povTap">▶ Tap anywhere here</span>
+      </div></div>
+    </div>
     <div class="camRow">
       <button class="btn" id="camBtn">Start Camera</button>
       <button class="btn ghost sm" id="switchBtn">⟲ Switch Camera</button>
@@ -740,7 +759,7 @@
       r.innerHTML = '';
       var idle = el('div', '', '');
       idle.id = 'readerIdle';
-      idle.innerHTML = 'Camera is off.<br>Tap <b>Start Camera</b> and point at a product QR label.';
+      idle.innerHTML = 'Camera is off.<br><b>Tap this screen</b> to start the rear camera.';
       r.appendChild(idle);
     }
   }
@@ -856,6 +875,7 @@
 
     scanning = true;
     scanLocked = false; scanPaused = false;
+    setPauseOverlay();
     identifyRunningCamera();
     setCam('on', 'Camera active — ready to scan');
     setCamLabel();
@@ -885,6 +905,7 @@
     scanner = null; scanning = false; camFacing = ''; camName = '';
     scanLocked = false; scanPaused = false;
     resetReader();
+    setPauseOverlay();
     if (!quiet) { setCam('idle', 'Camera off'); setCamLabel(); }
   }
 
@@ -921,6 +942,7 @@
       await scanner.start({ facingMode: mode }, SCAN_CFG, onDecoded, function(){});
       scanning = true; starting = false; camIdx = -1;
       scanLocked = false; scanPaused = false;
+      setPauseOverlay();
       identifyRunningCamera();
       if (!camFacing) camFacing = camFacingOverride || (mode === 'user' ? 'front' : 'rear');
       setCam('on', 'Camera active — ready to scan');
@@ -1003,17 +1025,32 @@
         if (typeof scanner.pause === 'function') { scanner.pause(true); scanPaused = true; }
       } catch(e){ scanPaused = false; }
     }
-    if (scanning) setCam('on', scanPaused ? 'Locked — tap Scan Next' : 'Counted — tap Scan Next');
+    if (scanning) setCam('on', scanPaused ? 'Paused — tap the screen' : 'Counted — tap the screen');
+    setPauseOverlay();
   }
 
   function unlockScanner(){
     scanLocked = false;
     lastCode = ''; lastCodeAt = 0;
     if (scanner && scanning && scanPaused) {
-      try { if (typeof scanner.resume === 'function') scanner.resume(); } catch(e){}
+      var resumed = false;
+      try {
+        if (typeof scanner.resume === 'function') {
+          scanner.resume();
+          // 2 === Html5QrcodeScannerState.SCANNING; anything else means resume did not take.
+          var st = (typeof scanner.getState === 'function') ? scanner.getState() : 2;
+          resumed = (st === 2);
+        }
+      } catch(e){ resumed = false; }
       scanPaused = false;
+      if (!resumed) {                       // resume refused — restart the rear camera instead
+        setPauseOverlay();
+        stopCam(true).then(function(){ startCam(null); });
+        return;
+      }
     }
     if (scanning) setCam('on', 'Camera active — ready to scan');
+    setPauseOverlay();
   }
 
   function scanNext(){
@@ -1021,8 +1058,31 @@
     lastScan = null;
     $('unknownCard').classList.add('hidden');
     renderLastScan();
-    if (scanning) toast('Ready — point at the next label.', null, 1500);
+    if (scanning || starting) toast('Ready — point at the next label.', null, 1500);
   }
+
+  /* ---------- tap the scanner screen: start, or resume after a scan ---------- */
+  function setPauseOverlay(){
+    var ov = $('pauseOv'), wrap = $('readerWrap');
+    var show = scanLocked && (scanning || scanPaused);
+    ov.classList.toggle('hidden', !show);
+    wrap.classList.toggle('tappable', true);          // tappable in every state
+    wrap.setAttribute('aria-label', show
+      ? 'Scanner paused — tap to scan the next label'
+      : scanning ? 'Scanner running — point at a product QR label'
+                 : 'Scanner screen — tap to start the rear camera');
+  }
+
+  function tapScanner(){
+    if (starting) return;                             // a start is already in flight
+    if (scanLocked) { scanNext(); return; }           // paused → straight back to scanning
+    if (!scanning) { startCam(null); return; }        // off → start the rear camera
+    /* already live and unlocked: nothing to do */
+  }
+  $('readerWrap').addEventListener('click', tapScanner);
+  $('readerWrap').addEventListener('keydown', function(e){
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tapScanner(); }
+  });
 
   function onDecoded(text, fromPhoto){
     if (scanLocked && !fromPhoto) return;          // frames that arrive before pause() lands
@@ -1151,8 +1211,8 @@
       next.addEventListener('click', scanNext);
       box.appendChild(next);
       box.appendChild(el('div', 'lockNote', scanning
-        ? 'The camera is paused so this label cannot be counted twice. Tap Scan Next to carry on.'
-        : 'Tap Scan Next to clear this result and scan another label.'));
+        ? 'The camera is paused so this label cannot be counted twice. Tap the scanner screen above, or Scan Next, to carry on.'
+        : 'Tap the scanner screen above, or Scan Next, to clear this result and scan another label.'));
     }
     box.classList.remove('hidden');
   }
@@ -1556,6 +1616,7 @@
   renderAll();
   renderLastScan();
   setCamLabel();
+  setPauseOverlay();
   if (!window.isSecureContext) {
     $('camText').textContent = 'Needs https';
     $('camLbl').textContent = 'This page is not on a secure (https) address, so the browser will not open the camera. Tap Start Camera for the exact fix, or use Scan QR from Photo.';

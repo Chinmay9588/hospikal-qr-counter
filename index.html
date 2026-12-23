@@ -97,6 +97,11 @@
   .status{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--muted);margin-left:auto}
   .camLbl{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.4;word-break:break-word}
   .camLbl b{color:var(--text);font-weight:700}
+  .vidDiag{margin-top:6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  #vidDiagTxt{font:600 11.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--muted);
+    background:#f3f5f7;border:1px solid var(--line);border-radius:7px;padding:4px 8px;word-break:break-word}
+  #vidDiagTxt.warn{background:var(--amber-s);border-color:#f0dcb8;color:#7c4a05}
+  #retryStream{min-height:36px;font-size:12.5px;padding:0 12px}
   .photoRow{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .photoBtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;
     border:1px solid var(--line);background:#f7f9fb;color:var(--primary);font-weight:650;font-size:14px;cursor:pointer}
@@ -171,6 +176,10 @@
       <span class="status"><span class="dot" id="camDot"></span><span id="camText">Camera off</span></span>
     </div>
     <div class="camLbl" id="camLbl">Rear camera is selected automatically.</div>
+    <div class="vidDiag">
+      <span id="vidDiagTxt">Video: camera off</span>
+      <button class="btn ghost sm hidden" id="retryStream">↻ Retry Stream</button>
+    </div>
     <div class="camErr hidden" id="camErr"></div>
     <div class="photoRow">
       <label class="photoBtn" for="photoInput">🖼 Scan QR from Photo</label>
@@ -711,6 +720,8 @@
   var camIdx = -1;          // index in cams of the camera now running
   var camFacing = '';       // 'rear' | 'front' | ''
   var camName = '';         // human label of the running camera
+  var streamStrategy = 'facing';   // 'facing' = let the phone pick; 'device' = pin a deviceId
+  var lastSrcKind = '';            // which of the two actually started the stream
 
   var REAR_RE = /\b(back|rear|environment|world|traseir|traser|arrière|arriere|rück|ruck|achter|задн)/i;
   var FRONT_RE = /\b(front|user|face|self|selfie|frontal|vorder|передн)/i;
@@ -752,9 +763,98 @@
     return list.length ? list.length - 1 : -1;
   }
 
+  /* ---------- black-frame defences --------------------------------------
+     Some Android builds hand back a <video> that is attached and "active"
+     but renders nothing: muted/playsinline missing, autoplay refused, or a
+     zero-size / hidden element. This forces every one of those back. */
+  function forceVideoVisible(){
+    var v = document.querySelector('#reader video');
+    if (!v) return null;
+    v.setAttribute('playsinline', '');
+    v.setAttribute('webkit-playsinline', '');
+    v.setAttribute('autoplay', '');
+    v.removeAttribute('hidden');
+    v.muted = true; v.defaultMuted = true; v.volume = 0;
+    // #reader is a centring flexbox; stretch it so a 100% height can never collapse to 0.
+    var host = $('reader');
+    if (host) { host.style.alignItems = 'stretch'; host.style.display = 'block'; }
+    v.style.setProperty('width', '100%', 'important');
+    v.style.setProperty('height', '100%', 'important');
+    v.style.setProperty('min-height', '190px', 'important');
+    v.style.setProperty('object-fit', 'cover', 'important');
+    v.style.setProperty('opacity', '1', 'important');
+    v.style.setProperty('visibility', 'visible', 'important');
+    v.style.setProperty('display', 'block', 'important');
+    v.style.setProperty('filter', 'none', 'important');
+    v.style.setProperty('transform', 'none', 'important');
+    v.style.setProperty('max-width', 'none', 'important');
+    v.style.setProperty('position', 'static', 'important');
+    try { var pr = v.play(); if (pr && pr.catch) pr.catch(function(){}); } catch(e){}
+    return v;
+  }
+
+  var vidTimer = null, blankSince = 0;
+  function setVidDiag(text, warn){
+    var t = $('vidDiagTxt');
+    if (!t) return;
+    t.textContent = text;
+    t.className = warn ? 'warn' : '';
+  }
+  function tickVideo(){
+    var v = document.querySelector('#reader video');
+    if (!v) { setVidDiag('Video: no element yet', true); return; }
+    var w = v.videoWidth || 0, h = v.videoHeight || 0;
+    var blank = (w === 0 || h === 0);
+    setVidDiag('Video: ' + w + ' × ' + h + ' · readyState ' + v.readyState +
+               (v.paused ? ' · paused' : ' · playing') + (blank ? ' · ⚠ blank frame' : ' · ok'), blank);
+    if (blank) {
+      if (!blankSince) blankSince = Date.now();
+      forceVideoVisible();                       // keep nudging it back to life
+    } else {
+      blankSince = 0;
+    }
+    $('retryStream').classList.toggle('hidden', !(blankSince && Date.now() - blankSince > 2000));
+  }
+  function startVideoWatch(){
+    stopVideoWatch();
+    blankSince = Date.now();
+    tickVideo();
+    vidTimer = setInterval(tickVideo, 700);
+  }
+  function stopVideoWatch(){
+    if (vidTimer) { clearInterval(vidTimer); vidTimer = null; }
+    blankSince = 0;
+    var r = $('retryStream');
+    if (r) r.classList.add('hidden');
+  }
+
+  /* Retry Stream: flip the start strategy and, on the device route, move to the
+     next rear lens — the practical cure for a multi-lens phone whose first
+     rear camera streams black. */
+  var rearRotate = 0;
+  async function retryStream(){
+    streamStrategy = (streamStrategy === 'facing') ? 'device' : 'facing';
+    var target = null;
+    if (streamStrategy === 'device' && cams.length) {
+      var rears = [];
+      for (var i = 0; i < cams.length; i++) if (!isFrontLabel(cams[i].label)) rears.push(i);
+      if (!rears.length) rears = cams.map(function(_, i){ return i; });
+      rearRotate = (rearRotate + 1) % rears.length;
+      target = rears[rearRotate];
+    }
+    toast(streamStrategy === 'device'
+      ? 'Retrying with lens: ' + ((cams[target] && cams[target].label) || 'next camera') + '…'
+      : 'Retrying by letting the phone pick the rear camera…', null, 2600);
+    await stopCam(true);
+    startCam(target);
+  }
+  $('retryStream').addEventListener('click', retryStream);
+
   function resetReader(){
     var r = $('reader');
     if (!r) return;
+    r.style.alignItems = '';      // undo the stretch forceVideoVisible applied
+    r.style.display = '';
     if (!$('readerIdle')) {
       r.innerHTML = '';
       var idle = el('div', '', '');
@@ -838,16 +938,27 @@
        already an "ideal" (non-exact) constraint at the getUserMedia level. */
     var want = wantRear ? 'environment' : 'user';
     var other = wantRear ? 'user' : 'environment';
-    var tries = [];
+
+    /* facingMode FIRST by default. Pinning a deviceId is what makes some Android
+       phones hand back "camera 0" — a lens that reports active but streams black.
+       Letting the system choose the environment-facing camera avoids that; the
+       enumerated rear id is only the second attempt, and Retry Stream flips the
+       order (streamStrategy) so staff can force the other route on the spot. */
+    var deviceTries = [];
     if (idx >= 0 && cams[idx] && cams[idx].id) {
-      tries.push({ src: { deviceId: { exact: cams[idx].id } }, idx: idx });   // locked to the chosen rear lens
-      tries.push({ src: cams[idx].id, idx: idx });                            // same lens, looser form
+      deviceTries.push({ src: { deviceId: { exact: cams[idx].id } }, idx: idx, kind: 'device' });
+      deviceTries.push({ src: cams[idx].id, idx: idx, kind: 'device' });      // same lens, looser form
     }
-    tries.push({ src: { facingMode: want }, idx: -1 });                       // ideal: environment
-    tries.push({ src: { facingMode: { exact: want } }, idx: -1 });
+    var facingTries = [
+      { src: { facingMode: want }, idx: -1, kind: 'facing' },                 // ideal: environment
+      { src: { facingMode: { exact: want } }, idx: -1, kind: 'facing' }
+    ];
+    // An explicit Switch Camera pick means that exact lens; otherwise follow the strategy.
+    var deviceFirst = (wantIdx != null) || streamStrategy === 'device';
+    var tries = deviceFirst ? deviceTries.concat(facingTries) : facingTries.concat(deviceTries);
     // Any other listed camera, newest first, before giving up on the preferred facing.
-    for (var k = cams.length - 1; k >= 0; k--) if (k !== idx) tries.push({ src: cams[k].id, idx: k });
-    tries.push({ src: { facingMode: other }, idx: -1 });
+    for (var k = cams.length - 1; k >= 0; k--) if (k !== idx) tries.push({ src: cams[k].id, idx: k, kind: 'device' });
+    tries.push({ src: { facingMode: other }, idx: -1, kind: 'facing' });
 
     var lastErr = null, ok = false;
     for (var i = 0; i < tries.length && !ok; i++) {
@@ -856,6 +967,7 @@
         await scanner.start(tries[i].src, SCAN_CFG, onDecoded, function(){ /* decode misses */ });
         ok = true;
         camIdx = tries[i].idx;
+        lastSrcKind = tries[i].kind;
       } catch (err) {
         lastErr = err;
         try { scanner && scanner.clear(); } catch(e){}
@@ -879,6 +991,8 @@
     identifyRunningCamera();
     setCam('on', 'Camera active — ready to scan');
     setCamLabel();
+    forceVideoVisible();
+    startVideoWatch();
   }
 
   /* Work out which camera actually ended up running, for the status line. */
@@ -904,8 +1018,10 @@
     }
     scanner = null; scanning = false; camFacing = ''; camName = '';
     scanLocked = false; scanPaused = false;
+    stopVideoWatch();
     resetReader();
     setPauseOverlay();
+    setVidDiag('Video: camera off', false);
     if (!quiet) { setCam('idle', 'Camera off'); setCamLabel(); }
   }
 
@@ -942,8 +1058,11 @@
       await scanner.start({ facingMode: mode }, SCAN_CFG, onDecoded, function(){});
       scanning = true; starting = false; camIdx = -1;
       scanLocked = false; scanPaused = false;
+      lastSrcKind = 'facing';
       setPauseOverlay();
       identifyRunningCamera();
+      forceVideoVisible();
+      startVideoWatch();
       if (!camFacing) camFacing = camFacingOverride || (mode === 'user' ? 'front' : 'rear');
       setCam('on', 'Camera active — ready to scan');
       setCamLabel();
@@ -1040,6 +1159,7 @@
           // 2 === Html5QrcodeScannerState.SCANNING; anything else means resume did not take.
           var st = (typeof scanner.getState === 'function') ? scanner.getState() : 2;
           resumed = (st === 2);
+          if (resumed) { forceVideoVisible(); startVideoWatch(); }
         }
       } catch(e){ resumed = false; }
       scanPaused = false;

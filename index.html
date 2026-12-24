@@ -156,9 +156,10 @@
   .liveCell.out{border-color:#f3cfcf}
 </style>
 <section class="view" id="view-scan">
+  <div class="comb" id="combScan"></div>
   <div class="modeToggle" role="group" aria-label="Scan mode">
-    <button class="modeBtn add" id="modeAdd" aria-pressed="true">+ ADD STOCK<small>New items arrived</small></button>
-    <button class="modeBtn red" id="modeRed" aria-pressed="false">– SELL / REDUCE<small>Item sold or used</small></button>
+    <button class="modeBtn add" id="modeAdd" aria-pressed="false">+ ADD STOCK<small>New items arrived</small></button>
+    <button class="modeBtn red" id="modeRed" aria-pressed="true">– SELL / REDUCE<small>Item sold or used</small></button>
   </div>
 
   <div class="card camWrap">
@@ -204,17 +205,49 @@
 
 <!-- ============ Tab 2: Stock Counts ============ -->
 <style>
-  .sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
-  .sum .card{padding:12px 8px;text-align:center}
-  .sum .v{font-size:26px;font-weight:800;line-height:1.1}
-  .sum .k{font-size:11px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.4px;line-height:1.3}
-  .sum .card.up .v{color:var(--green)}
-  .sum .card.dn .v{color:var(--red)}
+  /* ---- combined totals (shown on both Scan and Stock Counts) ---- */
+  .comb{margin-bottom:12px}
+  .combRow{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .combRow .card{padding:12px 8px;text-align:center}
+  .combRow .v{font-size:26px;font-weight:800;line-height:1.1}
+  .combRow .k{font-size:10.5px;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.4px;line-height:1.3}
+  .combRow .sub{font-size:10.5px;color:var(--muted);margin-top:3px;font-weight:650}
+  .combRow .card.tot .v{color:var(--primary-2)}
+  .combRow .card.up .v{color:var(--green)}
+  .combRow .card.dn .v{color:var(--red)}
+  .chips{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+  .chip{flex:1 1 90px;text-align:center;font-size:11px;font-weight:750;padding:7px 8px;border-radius:10px;border:1px solid var(--line);background:#fff}
+  .chip b{display:block;font-size:17px;font-weight:800;line-height:1.2}
+  .chip.ok{background:var(--green-s);border-color:#cfe9d8;color:var(--green)}
+  .chip.low{background:var(--amber-s);border-color:#f0dcb8;color:var(--amber)}
+  .chip.out{background:var(--red-s);border-color:#f6d5d5;color:var(--red)}
+  /* ---- bulk / opening-stock drawer ---- */
+  .bulk{margin-bottom:12px;overflow:hidden}
+  .bulkHead{width:100%;display:flex;align-items:center;gap:8px;padding:12px;font-weight:700;text-align:left;font-size:14px}
+  .bulkHead .chev{margin-left:auto;transition:transform .15s}
+  .bulkHead[aria-expanded="true"] .chev{transform:rotate(180deg)}
+  .bulkBody{border-top:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:12px}
+  .bulkBody label{display:block;font-size:12px;color:var(--muted);font-weight:650;margin-bottom:5px}
+  .bulkLine{display:flex;gap:8px;flex-wrap:wrap}
+  .bulkLine input{flex:1 1 120px;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line)}
+  .bulkLine button{flex:0 0 auto;border-radius:10px;padding:0 14px;font-weight:700;font-size:13px;background:var(--primary);color:#fff}
+  .bulkBody textarea{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+  .bulkBody .danger{border:1px solid #f6d5d5;background:var(--red-s);color:var(--red);border-radius:10px;font-weight:700;font-size:13px}
+  .bulkHint{font-size:11.5px;color:var(--muted);line-height:1.45}
+  /* ---- per-product Set control ---- */
+  .setBox{display:flex;gap:5px;flex:none}
+  .setBox input{width:74px;min-width:0;padding:0 8px;min-height:42px;border-radius:10px;border:1px solid var(--line);
+    font-size:14px;font-weight:700;text-align:center}
+  .setBox button{min-height:42px;padding:0 12px;border-radius:10px;border:1px solid #c6d6e6;background:#eef4fa;
+    color:var(--primary);font-weight:750;font-size:13px}
+  .rowActs{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+  @media (max-width:560px){ .rowActs{width:100%;margin-left:0;padding-top:10px;border-top:1px dashed var(--line)} }
   .searchWrap{position:relative;margin-bottom:12px}
   .searchWrap input{width:100%;padding:11px 12px 11px 38px;border-radius:12px;border:1px solid var(--line);background:#fff}
   .searchWrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.5}
   .plist{display:flex;flex-direction:column;gap:9px}
-  .prow{display:flex;align-items:center;gap:12px;padding:12px}
+  .prow{display:flex;align-items:center;gap:12px;padding:12px;flex-wrap:wrap}
   .prow .info{min-width:0;flex:1}
   .prow .nm{font-weight:700;word-break:break-word}
   .prow .meta{font-size:11.5px;color:var(--muted);margin-top:3px}
@@ -240,10 +273,33 @@
   .empty{padding:22px 14px;text-align:center;color:var(--muted);font-size:14px}
 </style>
 <section class="view hidden" id="view-stock">
-  <div class="sum">
-    <div class="card"><div class="v" id="sumTotal">0</div><div class="k">Total items<br>(all combined)</div></div>
-    <div class="card up"><div class="v" id="sumAddToday">0</div><div class="k">Total added<br>today</div></div>
-    <div class="card dn"><div class="v" id="sumRedToday">0</div><div class="k">Total reduced /<br>sold today</div></div>
+  <div class="comb" id="combStock"></div>
+
+  <div class="card bulk">
+    <button class="bulkHead" id="bulkToggle" aria-expanded="false" aria-controls="bulkBody">
+      ⚙ Bulk / Opening Stock — set register counts directly
+      <span class="chev" aria-hidden="true">▾</span>
+    </button>
+    <div class="bulkBody hidden" id="bulkBody">
+      <div>
+        <label for="bulkAll">Set every product to the same opening count</label>
+        <div class="bulkLine">
+          <input id="bulkAll" type="number" inputmode="numeric" min="0" step="1" placeholder="e.g. 1000">
+          <button id="bulkApply">Apply to all</button>
+        </div>
+      </div>
+      <div>
+        <label for="bulkPaste">Or paste one product per line — <code>Product Name, count</code></label>
+        <textarea id="bulkPaste" rows="5" spellcheck="false" placeholder="Medical Spill Kit, 1000&#10;Eye Wash Bottle, 250&#10;Sharps Container, 80"></textarea>
+        <div class="bulkLine" style="margin-top:8px">
+          <button id="bulkPasteApply">Apply pasted counts</button>
+          <button id="bulkFill" style="background:#f7f9fb;color:var(--primary);border:1px solid var(--line)">Fill with current counts</button>
+        </div>
+      </div>
+      <p class="bulkHint">Setting a count records the difference in <b>Total Added</b> or <b>Total Reduced</b> and writes one
+        <b>Opening set</b> line to the transaction log, so the CSV reports stay accurate. Counts never go below 0.</p>
+      <button class="danger" id="resetAll">Reset all counts to 0</button>
+    </div>
   </div>
   <div class="searchWrap">
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
@@ -328,6 +384,7 @@
   table.tx tr:last-child td{border-bottom:0}
   table.tx td.t{color:var(--muted);font-size:11.5px;white-space:nowrap}
   table.tx td.n{font-weight:650;min-width:130px}
+  table.tx td.n .src{font-weight:500;font-size:10.5px;color:var(--muted);margin-top:2px;text-transform:uppercase;letter-spacing:.3px}
   table.tx td.q{font-weight:800;white-space:nowrap}
   table.tx td.q.up{color:var(--green)}
   table.tx td.q.dn{color:var(--red)}
@@ -443,7 +500,8 @@
   function intOf(v){ var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : 0; }
 
   /* ---------- state + persistence ---------- */
-  var state = { products: [], history: [], mode: 'add', continuous: false };
+  // Default scan mode is REDUCE (sell / dispatch) — the everyday job for counter staff.
+  var state = { products: [], history: [], mode: 'reduce', continuous: false };
 
   function load(){
     var raw = null;
@@ -462,7 +520,7 @@
             };
           });
           state.history = Array.isArray(d.history) ? d.history.slice(0, HIST_MAX) : [];
-          state.mode = d.mode === 'reduce' ? 'reduce' : 'add';
+          state.mode = d.mode === 'add' ? 'add' : 'reduce';   // saved choice wins; otherwise REDUCE
           state.continuous = d.continuous === true;   // Single-Scan Lock is the default
           backfillTotals(d.products);
           ensureSeed();
@@ -664,6 +722,29 @@
     return entry;
   }
 
+  /* Set a product straight to a register count. The difference is recorded in the
+     per-product Added / Reduced totals and written to the log as one entry, so the
+     CSV reports and the combined totals stay consistent with a manual count. */
+  function setStock(product, newStock, source){
+    if (!product) return null;
+    var n = parseInt(newStock, 10);
+    if (!isFinite(n) || n < 0) { toast('Enter a whole number of 0 or more.', 'warn'); return null; }
+    var old = product.stock;
+    if (n === old) return null;                       // nothing changed, nothing logged
+    var diff = n - old;
+    product.stock = n;
+    if (diff > 0) product.added += diff; else product.reduced += Math.abs(diff);
+    var entry = {
+      id: uid(), productId: product.id, name: product.name,
+      delta: diff, stock: n, ts: Date.now(),
+      source: source || (diff > 0 ? 'SET_OPENING' : 'SET_REDUCE'),
+      from: old
+    };
+    state.history.unshift(entry);
+    if (state.history.length > HIST_MAX) state.history.length = HIST_MAX;
+    return entry;
+  }
+
   function undoLast(){
     if (!state.history.length) { toast('Nothing to undo.', 'warn'); return; }
     var last = state.history.shift();
@@ -703,7 +784,7 @@
 
   /* ---------- mode toggle ---------- */
   function setMode(m){
-    state.mode = (m === 'reduce') ? 'reduce' : 'add';
+    state.mode = (m === 'add') ? 'add' : 'reduce';
     $('modeAdd').setAttribute('aria-pressed', String(state.mode === 'add'));
     $('modeRed').setAttribute('aria-pressed', String(state.mode === 'reduce'));
     save();
@@ -1367,14 +1448,50 @@
     return { added: added, reduced: reduced };
   }
 
+  function combinedTotals(){
+    var t = { stock: 0, added: 0, reduced: 0, inStock: 0, low: 0, out: 0 };
+    state.products.forEach(function(p){
+      t.stock += p.stock; t.added += p.added; t.reduced += p.reduced;
+      if (p.stock === 0) t.out++;
+      else if (p.stock <= LOW_AT) t.low++;
+      else t.inStock++;
+    });
+    return t;
+  }
+
+  function combCard(cls, value, label, sub){
+    var c = el('div', 'card ' + cls);
+    c.appendChild(el('div', 'v', value));
+    c.appendChild(el('div', 'k', label));
+    if (sub) c.appendChild(el('div', 'sub', sub));
+    return c;
+  }
+  function combChip(cls, n, label){
+    var c = el('span', 'chip ' + cls);
+    c.appendChild(el('b', '', String(n)));
+    c.appendChild(document.createTextNode(label));
+    return c;
+  }
+
+  /* The same combined block is drawn at the top of Scan and of Stock Counts. */
   function renderSummary(){
-    var total = 0;
-    state.products.forEach(function(p){ total += p.stock; });
-    var td = todayTotals();
-    $('sumTotal').textContent = total;
-    $('sumAddToday').textContent = '+' + td.added;
-    $('sumRedToday').textContent = '–' + td.reduced;
-    $('barTotal').textContent = total + ' in stock';
+    var t = combinedTotals(), td = todayTotals();
+    ['combScan', 'combStock'].forEach(function(id){
+      var host = $(id);
+      if (!host) return;
+      host.innerHTML = '';
+      var row = el('div', 'combRow');
+      row.appendChild(combCard('tot', String(t.stock), 'Combined remaining stock', state.products.length + ' products'));
+      row.appendChild(combCard('up', '+' + t.added, 'Combined added', 'today +' + td.added));
+      row.appendChild(combCard('dn', '–' + t.reduced, 'Combined reduced / sold', 'today –' + td.reduced));
+      host.appendChild(row);
+      var chips = el('div', 'chips');
+      chips.appendChild(combChip('ok', t.inStock, 'In stock'));
+      chips.appendChild(combChip('low', t.low, 'Low stock'));
+      chips.appendChild(combChip('out', t.out, 'Out of stock'));
+      host.appendChild(chips);
+    });
+    $('barTotal').textContent = t.stock + ' in stock';
   }
 
   function renderList(){
@@ -1409,6 +1526,31 @@
       cw.appendChild(el('div', 'cntK', 'Current'));
       row.appendChild(cw);
 
+      var acts = el('div', 'rowActs');
+
+      // Direct "Set" — type the register count and commit it in one go.
+      var setBox = el('div', 'setBox');
+      var setIn = el('input');
+      setIn.type = 'number'; setIn.min = '0'; setIn.step = '1';
+      setIn.inputMode = 'numeric';
+      setIn.placeholder = String(p.stock);
+      setIn.setAttribute('aria-label', 'Set stock count for ' + p.name);
+      var setBtn = el('button', '', 'Set');
+      setBtn.setAttribute('aria-label', 'Set ' + p.name + ' to the entered count');
+      function commitSet(){
+        if (setIn.value === '') { toast('Type a count first, then tap Set.', 'warn'); setIn.focus(); return; }
+        var before = p.stock;
+        var e = setStock(p, setIn.value, null);
+        setIn.value = '';
+        if (!e) { renderList(); return; }
+        save(); renderAll(); beep(true); buzz(true);
+        toast(p.name + ': ' + before + ' \u2192 ' + e.stock + ' (' + fmtDelta(e.delta) + ')', 'ok', 3000);
+      }
+      setBtn.addEventListener('click', commitSet);
+      setIn.addEventListener('keydown', function(ev){ if (ev.key === 'Enter') commitSet(); });
+      setBox.appendChild(setIn); setBox.appendChild(setBtn);
+      acts.appendChild(setBox);
+
       var adj = el('div', 'adj');
       var minus = el('button', 'minus', '–');
       minus.setAttribute('aria-label', 'Reduce ' + p.name + ' by one');
@@ -1417,7 +1559,7 @@
       plus.setAttribute('aria-label', 'Add one to ' + p.name);
       plus.addEventListener('click', function(){ applyDelta(p, 1, 'manual'); beep(true); buzz(true); });
       adj.appendChild(minus); adj.appendChild(plus);
-      row.appendChild(adj);
+      acts.appendChild(adj);
 
       var qrJump = el('button', 'iconBtn', '');
       qrJump.setAttribute('aria-label', 'Go to QR label for ' + p.name);
@@ -1427,11 +1569,82 @@
         var tile = document.querySelector('[data-tile="' + p.id + '"]');
         if (tile) { tile.scrollIntoView({ block: 'center' }); tile.style.outline = '2px solid var(--primary-2)'; setTimeout(function(){ tile.style.outline = ''; }, 1600); }
       });
-      row.appendChild(qrJump);
+      acts.appendChild(qrJump);
+      row.appendChild(acts);
 
       host.appendChild(row);
     });
   }
+
+  /* ---------- Bulk / Opening Stock drawer ---------- */
+  $('bulkToggle').addEventListener('click', function(){
+    var open = $('bulkBody').classList.toggle('hidden') === false;
+    this.setAttribute('aria-expanded', String(open));
+  });
+
+  function applyCounts(pairs, label){
+    var changed = 0, same = 0, moved = 0;
+    pairs.forEach(function(pair){
+      var e = setStock(pair.product, pair.count, null);
+      if (e) { changed++; moved += Math.abs(e.delta); } else same++;
+    });
+    if (!changed) { toast('Nothing changed \u2014 those counts already match.', 'warn'); return; }
+    save(); renderAll(); beep(true); buzz(true);
+    toast(label + ': ' + changed + (changed === 1 ? ' product' : ' products') + ' updated (' + moved + ' units moved)'
+          + (same ? ', ' + same + ' already correct' : '') + '.', 'ok', 3800);
+  }
+
+  $('bulkApply').addEventListener('click', async function(){
+    var v = $('bulkAll').value;
+    var n = parseInt(v, 10);
+    if (v === '' || !isFinite(n) || n < 0) { toast('Type a whole number of 0 or more first.', 'warn'); $('bulkAll').focus(); return; }
+    if (!state.products.length) { toast('No products to set.', 'warn'); return; }
+    var yes = await confirmDialog('Set every product to ' + n + '?',
+      'All ' + state.products.length + ' products will be set to ' + n +
+      '. The difference for each one is recorded in its Added or Reduced total and written to the transaction log.', 'Set all');
+    if (!yes) return;
+    applyCounts(state.products.map(function(p){ return { product: p, count: n }; }), 'Bulk set');
+    $('bulkAll').value = '';
+  });
+
+  $('bulkFill').addEventListener('click', function(){
+    $('bulkPaste').value = state.products.map(function(p){ return p.name + ', ' + p.stock; }).join('\n');
+    toast('Filled with the current counts \u2014 edit the numbers, then Apply.', 'ok', 3200);
+  });
+
+  $('bulkPasteApply').addEventListener('click', function(){
+    var text = $('bulkPaste').value || '';
+    var lines = text.split(/\r?\n/);
+    var pairs = [], unknown = [], bad = [];
+    lines.forEach(function(line){
+      if (!line.trim()) return;
+      // split on the LAST comma or tab, so product names keep any punctuation
+      var m = line.match(/^(.*)[,\t]\s*([0-9]+)\s*$/);
+      if (!m) { bad.push(line.trim()); return; }
+      var prod = findByName(m[1]);
+      if (!prod) { unknown.push(m[1].trim()); return; }
+      pairs.push({ product: prod, count: parseInt(m[2], 10) });
+    });
+    if (!pairs.length) {
+      toast(unknown.length ? 'No matching products. Unknown: ' + unknown.slice(0, 3).join(', ')
+                           : 'Nothing to apply \u2014 use the format "Product Name, 100" on each line.', 'err', 4200);
+      return;
+    }
+    applyCounts(pairs, 'Pasted counts');
+    if (unknown.length) toast('Skipped (not in the list): ' + unknown.join(', '), 'warn', 4500);
+    if (bad.length) toast('Skipped (bad format): ' + bad.slice(0, 3).join(' / '), 'warn', 4500);
+  });
+
+  $('resetAll').addEventListener('click', async function(){
+    var t = combinedTotals();
+    if (!t.stock) { toast('Every product is already at 0.', 'warn'); return; }
+    var yes = await confirmDialog('Reset all counts to 0?',
+      'All ' + state.products.length + ' products go to 0, clearing ' + t.stock +
+      ' units in total. Each drop is recorded in the product\u2019s Reduced total and in the transaction log. This cannot be undone in one step.', 'Reset all');
+    if (!yes) return;
+    applyCounts(state.products.filter(function(p){ return p.stock > 0; })
+                              .map(function(p){ return { product: p, count: 0 }; }), 'Reset');
+  });
 
   $('search').addEventListener('input', renderList);
 
@@ -1459,6 +1672,13 @@
     });
   });
 
+  var SRC_LABEL = { scan: 'scanned', photo: 'photo scan', manual: 'manual \u2213', quick: 'quick qty',
+                    SET_OPENING: 'opening set', SET_REDUCE: 'count set' };
+  function srcLabel(h){
+    var base = SRC_LABEL[h.source] || 'manual';
+    return (h.from != null) ? base + ' \u00b7 ' + h.from + ' \u2192 ' + h.stock : base;
+  }
+
   function renderTx(){
     var host = $('txWrap');
     host.innerHTML = '';
@@ -1482,7 +1702,9 @@
     rows.forEach(function(h){
       var tr = el('tr');
       tr.appendChild(el('td', 't', new Date(h.ts).toLocaleString()));
-      tr.appendChild(el('td', 'n', h.name));
+      var nameCell = el('td', 'n', h.name);
+      nameCell.appendChild(el('div', 'src', srcLabel(h)));
+      tr.appendChild(nameCell);
       tr.appendChild(el('td', 'q ' + (h.delta > 0 ? 'up' : 'dn'),
         (h.delta > 0 ? '+' + h.delta + ' added' : Math.abs(h.delta) + ' reduced')));
       tr.appendChild(el('td', 's', String(h.stock)));

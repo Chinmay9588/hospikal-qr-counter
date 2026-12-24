@@ -68,7 +68,9 @@
 <!-- ============ Tab 1: Scan ============ -->
 <style>
   .view{padding-top:14px}
-  .modeToggle{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  /* Scanning is locked to SELL / REDUCE: one full-width button, + ADD STOCK hidden. */
+  .modeToggle{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:12px}
+  #modeAdd{display:none!important}
   .modeBtn{border-radius:var(--r);border:2px solid var(--line);background:var(--card);padding:14px 8px;font-weight:750;font-size:15px;color:var(--muted);line-height:1.2;box-shadow:var(--sh)}
   .modeBtn small{display:block;font-weight:500;font-size:11px;opacity:.85;margin-top:3px}
   .modeBtn[aria-pressed="true"].add{background:var(--green);border-color:var(--green);color:#fff}
@@ -102,12 +104,15 @@
     background:#f3f5f7;border:1px solid var(--line);border-radius:7px;padding:4px 8px;word-break:break-word}
   #vidDiagTxt.warn{background:var(--amber-s);border-color:#f0dcb8;color:#7c4a05}
   #retryStream{min-height:36px;font-size:12.5px;padding:0 12px}
-  .photoRow{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  /* Retired from the Scan tab: the photo-scan row and the Continuous Mode switch.
+     Both stay in the DOM (hidden) because #photoInput and #contMode are wired up
+     at start-up; display:none takes their dashed dividers and spacing with them. */
+  .photoRow{display:none!important;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);align-items:center;gap:10px;flex-wrap:wrap}
   .photoBtn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 16px;border-radius:10px;
     border:1px solid var(--line);background:#f7f9fb;color:var(--primary);font-weight:650;font-size:14px;cursor:pointer}
   .photoHint{font-size:11.5px;color:var(--muted);flex:1;min-width:150px;line-height:1.35}
   /* continuous-mode switch */
-  .swRow{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);cursor:pointer}
+  .swRow{display:none!important;align-items:flex-start;gap:10px;margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);cursor:pointer}
   .swRow input{position:absolute;opacity:0;width:0;height:0;min-height:0}
   .sw{flex:none;width:44px;height:26px;border-radius:99px;background:#cbd5e1;position:relative;transition:background .15s;margin-top:1px}
   .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;
@@ -519,8 +524,8 @@
             };
           });
           state.history = Array.isArray(d.history) ? d.history.slice(0, HIST_MAX) : [];
-          state.mode = d.mode === 'add' ? 'add' : 'reduce';   // saved choice wins; otherwise REDUCE
-          state.continuous = d.continuous === true;   // Single-Scan Lock is the default
+          state.mode = 'reduce';                     // scan mode is locked to REDUCE
+          state.continuous = false;                   // Single-Scan Lock is permanent
           backfillTotals(d.products);
           ensureSeed();
           save();
@@ -782,15 +787,14 @@
   $('jumpReports').addEventListener('click', function(){ showTab('reports'); });
 
   /* ---------- mode toggle ---------- */
-  function setMode(m){
-    state.mode = (m === 'add') ? 'add' : 'reduce';
-    $('modeAdd').setAttribute('aria-pressed', String(state.mode === 'add'));
-    $('modeRed').setAttribute('aria-pressed', String(state.mode === 'reduce'));
+  function setMode(){
+    state.mode = 'reduce';                     // locked: scanning only ever reduces
+    $('modeAdd').setAttribute('aria-pressed', 'false');
+    $('modeRed').setAttribute('aria-pressed', 'true');
     save();
     renderLastScan();
   }
-  $('modeAdd').addEventListener('click', function(){ setMode('add'); });
-  $('modeRed').addEventListener('click', function(){ setMode('reduce'); });
+  $('modeRed').addEventListener('click', function(){ setMode(); });
 
   /* ---------- camera + scanning ---------- */
   var scanner = null, scanning = false, starting = false;

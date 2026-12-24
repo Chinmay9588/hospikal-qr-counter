@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>QR Stock Counter</title>
-<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with four always-visible tabs: Scan, Stock Counts, QR Codes and Add, and Reports. Scan a product QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print QR labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
+<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with three always-visible tabs: Scan, Stock Counts and Reports. Scan a product QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print QR labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
 <!-- QR scanning + QR generation. Each has a mirror fallback in case the first CDN is blocked. -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"
         onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';document.head.appendChild(s)"></script>
@@ -32,15 +32,13 @@
   .bar h1{font-size:17px;margin:0;font-weight:650;letter-spacing:.2px}
   .bar .sub{margin-left:auto;font-size:12px;opacity:.85;font-weight:600}
   .tabs{background:#fff;border-bottom:1px solid var(--line)}
-  .tabs .inner{max-width:960px;margin:0 auto;padding:8px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tabs .inner{max-width:960px;margin:0 auto;padding:8px 14px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .tabs button{border-radius:999px;border:1.5px solid var(--line);background:#f7f9fb;color:var(--primary);
     font-size:13px;font-weight:750;min-height:42px;padding:0 10px;line-height:1.15;text-align:center;white-space:nowrap;
     overflow:hidden;text-overflow:ellipsis}
   .tabs button[aria-current="page"]{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 2px 6px rgba(18,59,99,.28)}
-  @media (min-width:620px){
-    .tabs .inner{grid-template-columns:repeat(4,1fr)}
-    .tabs button{font-size:14px}
-  }
+  @media (max-width:400px){ .tabs .inner{gap:6px} .tabs button{font-size:12px;padding:0 6px} }
+  @media (min-width:620px){ .tabs button{font-size:14px} }
 </style>
 </head>
 <body>
@@ -57,8 +55,7 @@
     <div class="inner">
       <button data-tab="scan" aria-current="page">1. Scan</button>
       <button data-tab="stock">2. Stock Counts</button>
-      <button data-tab="qr">3. QR Codes &amp; Add</button>
-      <button data-tab="reports">4. Reports</button>
+      <button data-tab="reports">3. Reports</button>
     </div>
   </nav>
 </div>
@@ -248,6 +245,20 @@
     color:var(--primary);font-weight:750;font-size:13px}
   .rowActs{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
   @media (max-width:560px){ .rowActs{width:100%;margin-left:0;padding-top:10px;border-top:1px dashed var(--line)} }
+  /* Per-row QR label + delete, moved here from the old QR gallery tab. */
+  .rowActs .rowDl,
+  .rowActs .rowDel{min-height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--line);
+    background:#f7f9fb;color:var(--primary);font-size:12.5px;font-weight:700;white-space:nowrap}
+  .rowActs .rowDel{background:#fff;border-color:#f6d5d5;color:var(--red)}
+  @media (max-width:560px){
+    .rowActs .setBox{flex:0 0 auto}
+    .rowActs .rowDl{flex:1 1 auto;min-width:0;padding:0 8px;font-size:12px}
+    .rowActs .rowDel{flex:0 0 auto;padding:0 10px;font-size:12px}
+  }
+  /* Print-all + QR count strip, sitting with the Stock Counts controls. */
+  .stockCtl{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .stockCtl #printAll{flex:1 1 220px;width:auto}
+  .stockCtl .galNote{font-size:12px;color:var(--muted);font-weight:650}
   .searchWrap{position:relative;margin-bottom:12px}
   .searchWrap input{width:100%;padding:11px 12px 11px 38px;border-radius:12px;border:1px solid var(--line);background:#fff}
   .searchWrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.5}
@@ -277,7 +288,28 @@
   .empty{padding:22px 14px;text-align:center;color:var(--muted);font-size:14px}
 </style>
 <section class="view hidden" id="view-stock">
+  <div class="card addCard">
+    <h2>+ Add New Product</h2>
+    <div class="addGrid">
+      <div class="field">
+        <label for="newName">Product name <span style="color:var(--red)">*</span></label>
+        <input id="newName" type="text" placeholder="e.g. Fire Blanket" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="newStock">Initial stock</label>
+        <input id="newStock" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
+      </div>
+      <button class="btn green wide" id="addProduct">Add &amp; Generate QR</button>
+    </div>
+  </div>
+
   <div class="comb" id="combStock"></div>
+
+  <div class="stockCtl">
+    <button class="btn ghost" id="printAll">🖨 Print All QR Labels</button>
+    <span class="galNote" id="galCount"></span>
+  </div>
+  <p class="hint" style="margin:0 2px 12px">Every QR holds <b>only the exact product name</b> as plain text, so Google Lens or any phone camera shows the name exactly. Use <b>⬇ Download PNG</b> on a product row for a single printable label.</p>
 
   <div class="card bulk">
     <button class="bulkHead" id="bulkToggle" aria-expanded="false" aria-controls="bulkBody">
@@ -316,8 +348,13 @@
   </div>
 </section>
 
-<!-- ============ Tab 3: QR Codes & Add ============ -->
+<!-- ============ Retired tab: QR Codes & Add =============================
+     Merged into "2. Stock Counts". The + Add New Product bar and Print All QR
+     Labels now live there; Download PNG / Delete moved onto each product row.
+     The gallery host stays in the DOM, hidden, because renderGallery() still
+     builds every label canvas and is what keeps the QR pipeline warm. -->
 <style>
+  #view-qr{display:none!important}
   .addCard{padding:14px}
   .addCard h2{margin:0 0 10px;font-size:15px;font-weight:750}
   .addGrid{display:grid;gap:10px}
@@ -339,29 +376,8 @@
   .tile .acts button.del{flex:0 0 46px;color:var(--red);background:#fff}
   .hint{font-size:12px;color:var(--muted);margin:10px 2px 0;line-height:1.5}
 </style>
-<section class="view hidden" id="view-qr">
-  <div class="card addCard">
-    <h2>+ Add New Product</h2>
-    <div class="addGrid">
-      <div class="field">
-        <label for="newName">Product name <span style="color:var(--red)">*</span></label>
-        <input id="newName" type="text" placeholder="e.g. Fire Blanket" autocomplete="off">
-      </div>
-      <div class="field">
-        <label for="newStock">Initial stock</label>
-        <input id="newStock" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
-      </div>
-      <button class="btn green wide" id="addProduct">Add &amp; Generate QR</button>
-    </div>
-  </div>
-
-  <div class="galleryHead">
-    <h2>QR Codes Gallery</h2>
-    <span id="galCount"></span>
-  </div>
-  <button class="btn ghost wide" id="printAll">🖨 Print All QR Labels</button>
-  <p class="hint">Each QR holds <b>only the exact product name</b> as plain text — Google Lens or any phone camera shows the name exactly. If your browser blocks printing in this view, use <b>Download PNG</b> on each label instead.</p>
-  <div class="gal" id="gal" style="margin-top:12px"></div>
+<section class="view hidden" id="view-qr" aria-hidden="true">
+  <div class="gal" id="gal"></div>
 </section>
 
 <!-- ============ Tab 4: Reports ============ -->
@@ -770,7 +786,7 @@
   function fmtDelta(d){ return (d > 0 ? '+' : '') + d; }
 
   /* ---------- tabs ---------- */
-  var TABS = ['scan', 'stock', 'qr', 'reports'];
+  var TABS = ['scan', 'stock', 'reports'];   // the QR tab was merged into Stock Counts
   function showTab(name){
     if (TABS.indexOf(name) < 0) name = 'scan';
     TABS.forEach(function(t){ $('view-' + t).classList.toggle('hidden', t !== name); });
@@ -1426,7 +1442,7 @@
     var host = $('liveGrid');
     host.innerHTML = '';
     if (!state.products.length) {
-      host.appendChild(el('div', 'card empty', 'No products yet — add one on the “3. QR Codes & Add” tab.'));
+      host.appendChild(el('div', 'card empty', 'No products yet — add one with the form on the “2. Stock Counts” tab.'));
       return;
     }
     state.products.forEach(function(p){
@@ -1503,11 +1519,12 @@
     host.innerHTML = '';
     var rows = state.products.filter(function(p){ return !q || norm(p.name).indexOf(q) >= 0; });
     if (!rows.length) {
-      host.appendChild(el('div', 'card empty', q ? 'No products match “' + $('search').value + '”.' : 'No products yet — add one on the “3. QR Codes & Add” tab.'));
+      host.appendChild(el('div', 'card empty', q ? 'No products match “' + $('search').value + '”.' : 'No products yet — add one with the form above.'));
       return;
     }
     rows.forEach(function(p){
       var row = el('div', 'card prow');
+      row.setAttribute('data-row', p.id);
 
       var info = el('div', 'info');
       var nm = el('div', 'nm', p.name);
@@ -1556,6 +1573,18 @@
 
       // The inline – / + buttons and the QR shortcut were removed from this card:
       // the Set input is the only stock control here now.
+
+      // QR label + delete, moved here from the old QR gallery tab.
+      var dl = el('button', 'rowDl', '⬇ Download PNG');
+      dl.setAttribute('aria-label', 'Download the QR label PNG for ' + p.name);
+      dl.addEventListener('click', function(){ downloadLabel(p.name); });
+      acts.appendChild(dl);
+
+      var del = el('button', 'rowDel', 'Delete');
+      del.setAttribute('aria-label', 'Delete ' + p.name);
+      del.addEventListener('click', function(){ deleteProduct(p); });
+      acts.appendChild(del);
+
       row.appendChild(acts);
 
       host.appendChild(row);
@@ -1869,19 +1898,23 @@
       dl.addEventListener('click', function(){ downloadLabel(p.name); });
       var del = el('button', 'del', 'Delete');
       del.setAttribute('aria-label', 'Delete ' + p.name);
-      del.addEventListener('click', async function(){
-        var yes = await confirmDialog('Delete this product?', '“' + p.name + '” (currently ' + p.stock + ' in stock) will be removed from the stock list. This cannot be undone.', 'Delete');
-        if (!yes) return;
-        state.products = state.products.filter(function(x){ return x.id !== p.id; });
-        if (lastScan && lastScan.productId === p.id) lastScan = null;
-        save(); renderAll(); renderLastScan();
-        toast('Deleted “' + p.name + '”.', 'ok');
-      });
+      del.addEventListener('click', function(){ deleteProduct(p); });
       acts.appendChild(dl); acts.appendChild(del);
       tile.appendChild(acts);
 
       host.appendChild(tile);
     });
+  }
+
+  // Shared by the product rows on Stock Counts and by the retired gallery tiles.
+  async function deleteProduct(p){
+    var yes = await confirmDialog('Delete this product?', '“' + p.name + '” (currently ' + p.stock +
+      ' in stock) will be removed from the stock list, along with its QR label. This cannot be undone.', 'Delete');
+    if (!yes) return;
+    state.products = state.products.filter(function(x){ return x.id !== p.id; });
+    if (lastScan && lastScan.productId === p.id) lastScan = null;
+    save(); renderAll(); renderLastScan();
+    toast('Deleted “' + p.name + '”.', 'ok');
   }
 
   /* ---------- add product ---------- */
@@ -1901,8 +1934,10 @@
       $('newName').value = ''; $('newStock').value = '';
       toast('Added “' + String(nm).trim().replace(/\s+/g, ' ') + '” with its QR code.', 'ok');
       buzz(true);
-      var all = document.querySelectorAll('[data-tile]');
-      if (all.length) all[all.length - 1].scrollIntoView({ block: 'center' });
+      $('search').value = '';
+      renderList();
+      var all = document.querySelectorAll('#plist [data-row]');
+      if (all.length) all[all.length - 1].scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   });
   $('newName').addEventListener('keydown', function(e){ if (e.key === 'Enter') $('addProduct').click(); });

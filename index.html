@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>QR Stock Counter</title>
-<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with three always-visible tabs: Scan, Stock Counts and Reports. Scan a product QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print QR labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
+<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with three always-visible tabs: Stock Counts, Scan and Reports. Scan a product QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print QR labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
 <!-- QR scanning + QR generation. Each has a mirror fallback in case the first CDN is blocked. -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"
         onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';document.head.appendChild(s)"></script>
@@ -53,8 +53,8 @@
   </header>
   <nav class="tabs" aria-label="Main sections">
     <div class="inner">
-      <button data-tab="scan" aria-current="page">1. Scan</button>
-      <button data-tab="stock">2. Stock Counts</button>
+      <button data-tab="stock" aria-current="page">1. Stock Counts</button>
+      <button data-tab="scan">2. Scan</button>
       <button data-tab="reports">3. Reports</button>
     </div>
   </nav>
@@ -62,7 +62,7 @@
 
 <div class="app">
 
-<!-- ============ Tab 1: Scan ============ -->
+<!-- ============ Tab 2: Scan ============ -->
 <style>
   .view{padding-top:14px}
   /* Scanning is locked to SELL / REDUCE: one full-width button, + ADD STOCK hidden. */
@@ -205,7 +205,7 @@
   <div class="liveGrid" id="liveGrid"></div>
 </section>
 
-<!-- ============ Tab 2: Stock Counts ============ -->
+<!-- ============ Tab 1: Stock Counts (setup: opening counts + QR labels) ============ -->
 <style>
   /* ---- combined totals (shown on both Scan and Stock Counts) ---- */
   .comb{margin-bottom:12px}
@@ -349,7 +349,7 @@
 </section>
 
 <!-- ============ Retired tab: QR Codes & Add =============================
-     Merged into "2. Stock Counts". The + Add New Product bar and Print All QR
+     Merged into "1. Stock Counts". The + Add New Product bar and Print All QR
      Labels now live there; Download PNG / Delete moved onto each product row.
      The gallery host stays in the DOM, hidden, because renderGallery() still
      builds every label canvas and is what keeps the QR pipeline warm. -->
@@ -380,7 +380,7 @@
   <div class="gal" id="gal"></div>
 </section>
 
-<!-- ============ Tab 4: Reports ============ -->
+<!-- ============ Tab 3: Reports ============ -->
 <style>
   .dlCard{padding:14px}
   .dlCard h2{margin:0 0 4px;font-size:15px;font-weight:750}
@@ -786,9 +786,12 @@
   function fmtDelta(d){ return (d > 0 ? '+' : '') + d; }
 
   /* ---------- tabs ---------- */
-  var TABS = ['scan', 'stock', 'reports'];   // the QR tab was merged into Stock Counts
+  /* Setup first, then scanning, then reporting — the order staff work in.
+     (The old QR tab was merged into Stock Counts.) */
+  var TABS = ['stock', 'scan', 'reports'];
+  var HOME_TAB = 'stock';
   function showTab(name){
-    if (TABS.indexOf(name) < 0) name = 'scan';
+    if (TABS.indexOf(name) < 0) name = HOME_TAB;
     TABS.forEach(function(t){ $('view-' + t).classList.toggle('hidden', t !== name); });
     document.querySelectorAll('.tabs button').forEach(function(b){
       if (b.dataset.tab === name) b.setAttribute('aria-current', 'page');
@@ -1004,7 +1007,7 @@
       '<li>On the phone, open that https link in <b>Chrome</b> or <b>Safari</b> directly — the in-app browsers inside WhatsApp, Instagram and Gmail block cameras.</li>' +
       '<li>Opening the file from storage (<b>file://</b>) never gets a camera — it has to be served.</li>' +
       '</ul>' +
-      '<div style="margin-top:8px">Meanwhile, <b>Scan QR from Photo</b> below still works, and you can count by hand with + / – on the Stock Counts tab.</div>';
+      '<div style="margin-top:8px">Meanwhile you can still count by hand: type the number into the <b>Set</b> box on any product row under <b>1. Stock Counts</b>.</div>';
     box.appendChild(ul);
     box.classList.remove('hidden');
   }
@@ -1199,7 +1202,7 @@
       box.appendChild(el('div', '', 'Cameras seen by this browser: ' +
         cams.map(function(c){ return c.label || 'unnamed'; }).join(', ') + '.'));
     }
-    box.appendChild(el('div', '', 'You can still use “Scan QR from Photo” below, or count by hand with the + and – buttons on the Stock Counts tab.'));
+    box.appendChild(el('div', '', 'You can still count by hand — type the number into the “Set” box on any product row under “1. Stock Counts”.'));
     box.classList.remove('hidden');
   }
 
@@ -1442,7 +1445,7 @@
     var host = $('liveGrid');
     host.innerHTML = '';
     if (!state.products.length) {
-      host.appendChild(el('div', 'card empty', 'No products yet — add one with the form on the “2. Stock Counts” tab.'));
+      host.appendChild(el('div', 'card empty', 'No products yet — add one with the form on the “1. Stock Counts” tab.'));
       return;
     }
     state.products.forEach(function(p){
@@ -1704,7 +1707,7 @@
     if (!rows.length) {
       host.appendChild(el('div', 'txEmpty',
         state.history.length ? 'No transactions of this type yet.'
-                             : 'No transactions yet. Scan a label, or use the + / – buttons on the Stock Counts tab.'));
+                             : 'No transactions yet. Scan a label, or set counts with the “Set” box on the “1. Stock Counts” tab.'));
       return;
     }
     var table = el('table', 'tx');
@@ -1984,8 +1987,16 @@
     $('camText').textContent = 'Needs https';
     $('camLbl').textContent = 'This page is not on a secure (https) address, so the browser will not open the camera. Tap Start Camera for the exact fix, or use Scan QR from Photo.';
   }
-  var savedTab = 'scan';
-  try { savedTab = localStorage.getItem(STORE_KEY + '.tab') || 'scan'; } catch(e){}
+  /* Nothing counted yet → open on 1. Stock Counts, whatever tab was left last
+     time, so opening counts and QR labels come before any scanning. Once any
+     stock exists the remembered tab wins again. Switching is never blocked. */
+  function totalStock(){
+    return state.products.reduce(function(n, p){ return n + p.stock; }, 0);
+  }
+  var savedTab = HOME_TAB;
+  if (totalStock() > 0) {
+    try { savedTab = localStorage.getItem(STORE_KEY + '.tab') || HOME_TAB; } catch(e){}
+  }
   showTab(savedTab);
   window.addEventListener('pagehide', function(){ if (scanning) { try { scanner.stop(); } catch(e){} } });
 })();

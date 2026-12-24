@@ -4,12 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>QR Stock Counter</title>
-<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with three always-visible tabs: Stock Counts, Scan and Reports. Scan a product QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print QR labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
-<!-- QR scanning + QR generation. Each has a mirror fallback in case the first CDN is blocked. -->
+<meta name="claude:search" content="A QR stock counter and inventory app for shop, hospital and warehouse staff, with three always-visible tabs: Stock Counts, Scan and Reports. Scan a product barcode or QR code to add newly arrived stock or reduce stock when an item is sold, see every item's live count on one screen, generate, download and print Code 128 barcode labels for each product, and download CSV / Excel reports of stock, additions and sales. Also known as a stock take app, inventory counter or barcode scanning stock tracker.">
+<!-- Scanning (Code 128 + QR), QR generation, barcode generation.
+     Each has a mirror fallback in case the first CDN is blocked. -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"
         onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js';document.head.appendChild(s)"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"
         onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js';document.head.appendChild(s)"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js"
+        onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js';document.head.appendChild(s)"></script>
 <style>
   :root{--bg:#f3f5f7;--card:#fff;--line:#dde3ea;--text:#16202b;--muted:#64748b;--primary:#123b63;--primary-2:#1d5f9c;--green:#15803d;--green-s:#e7f6ec;--red:#c62828;--red-s:#fdecec;--amber:#b45309;--amber-s:#fff3df;--r:14px;--sh:0 1px 3px rgba(16,24,40,.09);color-scheme:light}
   *{box-sizing:border-box}
@@ -197,7 +200,7 @@
     </label>
   </div>
 
-  <div id="scanIdle" class="card idle">No scans yet. Each QR label holds only the product name.</div>
+  <div id="scanIdle" class="card idle">No scans yet. Scan a barcode label (HSP-01) or an older QR sticker — both work.</div>
   <div id="lastCard" class="card lastCard hidden" aria-live="polite"></div>
   <div id="unknownCard" class="card unknown hidden"></div>
 
@@ -270,6 +273,10 @@
   .prow .meta b{font-weight:700}
   .prow .meta .ia{color:var(--green)}
   .prow .meta .ir{color:var(--red)}
+  .liveCell .ln .lcode{display:block;margin-top:2px;font:700 10px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    color:var(--muted);letter-spacing:.3px}
+  .codeTag{display:inline-block;margin-left:7px;font:700 11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    padding:1px 7px;border-radius:6px;background:#eef4fa;border:1px solid #c6d6e6;color:var(--primary);vertical-align:1px;letter-spacing:.3px}
   .badge{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:99px;vertical-align:1px}
   .badge.low{background:var(--amber-s);color:var(--amber)}
   .badge.out{background:var(--red-s);color:var(--red)}
@@ -299,17 +306,17 @@
         <label for="newStock">Initial stock</label>
         <input id="newStock" type="number" inputmode="numeric" min="0" step="1" placeholder="0">
       </div>
-      <button class="btn green wide" id="addProduct">Add &amp; Generate QR</button>
+      <button class="btn green wide" id="addProduct">Add &amp; Generate Label</button>
     </div>
   </div>
 
   <div class="comb" id="combStock"></div>
 
   <div class="stockCtl">
-    <button class="btn ghost" id="printAll">🖨 Print All QR Labels</button>
+    <button class="btn ghost" id="printAll">🖨 Print All Labels</button>
     <span class="galNote" id="galCount"></span>
   </div>
-  <p class="hint" style="margin:0 2px 12px">Every QR holds <b>only the exact product name</b> as plain text, so Google Lens or any phone camera shows the name exactly. Use <b>⬇ Download PNG</b> on a product row for a single printable label.</p>
+  <p class="hint" style="margin:0 2px 12px">Each label is a slim strip: its short code (<b>HSP-01</b>) above <b>Code 128</b> bars, with the product name printed underneath so staff can read it without scanning. Use <b>⬇ Download PNG</b> on a product row for a single label. <b>QR stickers already on your shelves keep working</b> — the scanner reads both.</p>
 
   <div class="card bulk">
     <button class="bulkHead" id="bulkToggle" aria-expanded="false" aria-controls="bulkBody">
@@ -463,8 +470,8 @@
     @page{size:A4;margin:8mm}
     body{background:#fff}
     .topbar,.app,#toasts,#modal{display:none!important}
-    #printSheet{display:grid!important;grid-template-columns:repeat(3,1fr);gap:6mm}
-    #printSheet .lbl{border:1.5px solid #000;border-radius:3mm;padding:3mm;text-align:center;break-inside:avoid;page-break-inside:avoid}
+    #printSheet{display:grid!important;grid-template-columns:repeat(2,1fr);gap:5mm}
+    #printSheet .lbl{padding:0;text-align:center;break-inside:avoid;page-break-inside:avoid}
     #printSheet .lbl img{width:100%;height:auto;display:block}
     #printSheet .lbl span{display:block;margin-top:2mm;font:700 10pt/1.2 Arial,sans-serif;color:#000;word-break:break-word}
   }
@@ -517,6 +524,38 @@
     return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
   function norm(s){ return String(s == null ? '' : s).trim().toLowerCase(); }
+  /* Short codes printed as Code 128: HSP-01 … HSP-10 for the pre-loaded items,
+     then the next free number for anything added later. Kept to A-Z 0-9 and a
+     dash so Code 128 subset B encodes them in as few bars as possible. */
+  var CODE_PREFIX = 'HSP-';
+  function cleanCode(s){
+    return String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9-]+/g, '');
+  }
+  function squash(s){ return norm(s).replace(/[\s_-]+/g, ''); }
+  function codeAt(n){ return CODE_PREFIX + (n < 10 ? '0' + n : String(n)); }
+  function codeNum(code){
+    var m = /^HSP-(\d+)$/.exec(cleanCode(code));
+    return m ? parseInt(m[1], 10) : 0;
+  }
+  function nextCode(){
+    var used = {};
+    state.products.forEach(function(p){ var n = codeNum(p.code); if (n) used[n] = 1; });
+    var n = 1;
+    while (used[n]) n++;
+    return codeAt(n);
+  }
+  // Any product without a code (older save, or one imported by name) gets the
+  // next free HSP number, in list order — so the 10 seeded items keep 01..10.
+  function assignCodes(){
+    var seen = {}, changed = false;
+    state.products.forEach(function(p){
+      var c = cleanCode(p.code);
+      if (!c || seen[c]) { c = ''; }
+      if (!c) { c = nextCode(); changed = true; }
+      p.code = c; seen[c] = 1;
+    });
+    return changed;
+  }
   function intOf(v){ var n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : 0; }
 
   /* ---------- state + persistence ---------- */
@@ -534,6 +573,7 @@
             return {
               id: p.id || uid(),
               name: String(p.name),
+              code: cleanCode(p.code),
               stock: Math.max(0, parseInt(p.stock, 10) || 0),
               added: intOf(p.added),
               reduced: intOf(p.reduced)
@@ -544,13 +584,16 @@
           state.continuous = false;                   // Single-Scan Lock is permanent
           backfillTotals(d.products);
           ensureSeed();
+          assignCodes();                              // saves from before Code 128 had none
           save();
           return;
         }
       } catch(e){}
     }
-    // First run: seed the 10 HOSPIKAL products at 0.
-    state.products = SEED.map(function(n){ return { id: uid(), name: n, stock: 0, added: 0, reduced: 0 }; });
+    // First run: seed the 10 HOSPIKAL products at 0, as HSP-01 … HSP-10.
+    state.products = SEED.map(function(n, i){
+      return { id: uid(), name: n, code: codeAt(i + 1), stock: 0, added: 0, reduced: 0 };
+    });
     save();
   }
 
@@ -568,7 +611,7 @@
   // Keep the 10 pre-loaded products present even if an older save was missing some.
   function ensureSeed(){
     SEED.forEach(function(n){
-      if (!findByName(n)) state.products.push({ id: uid(), name: n, stock: 0, added: 0, reduced: 0 });
+      if (!findByName(n)) state.products.push({ id: uid(), name: n, code: nextCode(), stock: 0, added: 0, reduced: 0 });
     });
   }
 
@@ -583,6 +626,19 @@
       if (norm(state.products[i].name) === k) return state.products[i];
     }
     return null;
+  }
+  function findByCode(code){
+    var k = squash(code);
+    if (!k) return null;
+    for (var i = 0; i < state.products.length; i++) {
+      if (squash(state.products[i].code) === k) return state.products[i];
+    }
+    return null;
+  }
+  /* A scan can be either label generation: the new Code 128 strip carries the
+     short code, every sticker printed before it carries the product name. */
+  function findByCodeOrName(text){
+    return findByCode(text) || findByName(text);
   }
   function findById(id){
     for (var i = 0; i < state.products.length; i++) if (state.products[i].id === id) return state.products[i];
@@ -832,11 +888,31 @@
   function isFrontLabel(l){ return FRONT_RE.test(String(l || '')); }
 
   function qrboxFor(w, h){
-    var s = Math.floor(Math.min(w, h) * 0.75);
-    s = Math.max(140, Math.min(s, 300));
-    return { width: s, height: s };
+    // Wide for a Code 128 strip, still tall enough to hold a legacy QR square.
+    var bw = Math.max(180, Math.min(Math.floor(w * 0.92), 420));
+    var bh = Math.max(140, Math.min(Math.floor(h * 0.70), 300));
+    if (bh > bw) bh = bw;
+    return { width: bw, height: bh };
   }
   var SCAN_CFG = { fps: 10, qrbox: qrboxFor, aspectRatio: 1.0 };
+
+  /* Decode Code 128 (the new labels) and QR (every sticker already printed).
+     formatsToSupport belongs on the Html5Qrcode constructor in 2.3.x, so every
+     scanner — live camera and still photo — is built through this one helper. */
+  function scanFormats(){
+    try {
+      if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+        return [Html5QrcodeSupportedFormats.CODE_128, Html5QrcodeSupportedFormats.QR_CODE];
+      }
+    } catch(e){}
+    return null;                                    // library not up yet: accept all formats
+  }
+  function newScanner(hostId){
+    var cfg = { verbose: false };
+    var f = scanFormats();
+    if (f) cfg.formatsToSupport = f;
+    return new Html5Qrcode(hostId, cfg);
+  }
 
   /* List every video input. html5-qrcode first (it prompts for permission, so labels
      come back filled in); plain enumerateDevices as a second source. */
@@ -1066,7 +1142,7 @@
     var lastErr = null, ok = false;
     for (var i = 0; i < tries.length && !ok; i++) {
       try {
-        if (!scanner) scanner = new Html5Qrcode('reader', { verbose: false });
+        if (!scanner) scanner = newScanner('reader');
         await scanner.start(tries[i].src, SCAN_CFG, onDecoded, function(){ /* decode misses */ });
         ok = true;
         camIdx = tries[i].idx;
@@ -1157,7 +1233,7 @@
     starting = true;
     setCam('idle', 'Starting…');
     try {
-      if (!scanner) scanner = new Html5Qrcode('reader', { verbose: false });
+      if (!scanner) scanner = newScanner('reader');
       await scanner.start({ facingMode: mode }, SCAN_CFG, onDecoded, function(){});
       scanning = true; starting = false; camIdx = -1;
       scanLocked = false; scanPaused = false;
@@ -1218,7 +1294,7 @@
     toast('Reading the photo…', null, 1400);
     var reader = null;
     try {
-      reader = new Html5Qrcode('photoReader', { verbose: false });
+      reader = newScanner('photoReader');
       var text = await reader.scanFile(file, true);
       onDecoded(text, true);
     } catch (err) {
@@ -1316,7 +1392,7 @@
     if (state.continuous && !fromPhoto && code === lastCode && (now - lastCodeAt) < COOLDOWN_MS) return;
     lastCode = code; lastCodeAt = now;
 
-    var p = findByName(code);
+    var p = findByCodeOrName(code);               // HSP-01 strip, or a legacy name QR
     if (!p) {
       lockScanner();
       beep(false); buzz(false);
@@ -1350,20 +1426,28 @@
       : 'Single-Scan Lock on — one scan counts 1, then tap Scan Next.', 'ok', 3000);
   });
 
+  var CODEISH_RE = /^[A-Z]{2,5}[-\s]?\d{1,4}$/i;        // looks like HSP-11, not a product name
+
   function showUnknown(code){
     var box = $('unknownCard');
     box.innerHTML = '';
     box.appendChild(el('div', 'nm', '“' + code + '” is not in your stock list'));
-    box.appendChild(el('p', '', 'This QR code does not match any product name. Add it as a new product to start counting it.'));
-    var b = el('button', 'btn green wide', '+ Add “' + (code.length > 28 ? code.slice(0, 28) + '…' : code) + '” as a product');
-    b.addEventListener('click', function(){
-      if (findByName(code)) { toast('Already added.', 'warn'); box.classList.add('hidden'); return; }
-      addProduct(code, 0);
-      box.classList.add('hidden');
-      if (!state.continuous) unlockScanner();
-      toast('Added “' + code + '” — scan it again to count it.', 'ok');
-    });
-    box.appendChild(b);
+    if (CODEISH_RE.test(code)) {
+      // A short code with no product behind it: naming a product "HSP-11" would
+      // only hide the real problem, so send staff to Stock Counts instead.
+      box.appendChild(el('p', '', 'That label code is not assigned to any product. Add the product on the “1. Stock Counts” tab — it gets its own code and label — then print and stick the new label.'));
+    } else {
+      box.appendChild(el('p', '', 'This label does not match any product name or code. Add it as a new product to start counting it.'));
+      var b = el('button', 'btn green wide', '+ Add “' + (code.length > 28 ? code.slice(0, 28) + '…' : code) + '” as a product');
+      b.addEventListener('click', function(){
+        if (findByName(code)) { toast('Already added.', 'warn'); box.classList.add('hidden'); return; }
+        var p = addProduct(code, 0);
+        box.classList.add('hidden');
+        if (!state.continuous) unlockScanner();
+        toast('Added “' + code + '”' + (p && p.code ? ' as ' + p.code : '') + ' — scan it again to count it.', 'ok');
+      });
+      box.appendChild(b);
+    }
     if (!state.continuous) {
       var n = el('button', 'nextBtn', '▶ Scan Next');
       n.addEventListener('click', scanNext);
@@ -1382,7 +1466,7 @@
       var idle = $('scanIdle');
       idle.classList.remove('hidden');
       idle.textContent = !state.history.length
-        ? 'No scans yet. Each QR label holds only the product name.'
+        ? 'No scans yet. Scan a barcode label (HSP-01) or an older QR sticker — both work.'
         : (state.continuous
             ? 'Continuous Mode — point at a label; the same code re-counts after 3 seconds.'
             : 'Ready — point at the next product label. One scan counts exactly 1.');
@@ -1451,7 +1535,9 @@
     state.products.forEach(function(p){
       var cls = p.stock === 0 ? ' out' : p.stock <= LOW_AT ? ' low' : '';
       var cell = el('div', 'card liveCell' + cls);
-      cell.appendChild(el('div', 'ln', p.name));
+      var ln = el('div', 'ln', p.name);
+      if (p.code) ln.appendChild(el('span', 'lcode', p.code));   // sits under the name
+      cell.appendChild(ln);
       cell.appendChild(el('div', 'lc' + cls, String(p.stock)));
       host.appendChild(cell);
     });
@@ -1531,6 +1617,7 @@
 
       var info = el('div', 'info');
       var nm = el('div', 'nm', p.name);
+      if (p.code) nm.appendChild(el('span', 'codeTag', p.code));
       if (p.stock === 0) nm.appendChild(el('span', 'badge out', 'Out of stock'));
       else if (p.stock <= LOW_AT) nm.appendChild(el('span', 'badge low', 'Low stock'));
       info.appendChild(nm);
@@ -1579,8 +1666,8 @@
 
       // QR label + delete, moved here from the old QR gallery tab.
       var dl = el('button', 'rowDl', '⬇ Download PNG');
-      dl.setAttribute('aria-label', 'Download the QR label PNG for ' + p.name);
-      dl.addEventListener('click', function(){ downloadLabel(p.name); });
+      dl.setAttribute('aria-label', 'Download the barcode label PNG for ' + p.name);
+      dl.addEventListener('click', function(){ downloadLabel(p); });
       acts.appendChild(dl);
 
       var del = el('button', 'rowDel', 'Delete');
@@ -1812,43 +1899,97 @@
     return null;
   }
 
-  // Printable label card: white, bordered, QR centred, product name in bold black beneath.
-  function makeLabelCanvas(name){
-    var W = 620, PAD = 34, QR = 440;
-    var qr = makeQrCanvas(name, QR);
-    if (!qr) return null;
+  /* Printable label: a slim horizontal strip — short code top-left, Code 128
+     bars across the middle, product name in bold underneath so staff can read
+     it without scanning. Narrow enough to cut as a shelf-edge sticker. */
+  function makeBarcodeCanvas(code, targetBarW, barH){
+    if (typeof JsBarcode === 'undefined') return null;
+    function draw(moduleW){
+      var cv = document.createElement('canvas');
+      try {
+        JsBarcode(cv, code, {
+          format: 'CODE128', displayValue: false, margin: 0,
+          width: moduleW, height: barH,
+          background: '#ffffff', lineColor: '#000000'
+        });
+      } catch(e){ return null; }
+      return cv.width ? cv : null;
+    }
+    // Draw once at 1px per module to learn the module count, then redraw at the
+    // largest whole-pixel module that still fits: whole pixels keep bars crisp.
+    var probe = draw(1);
+    if (!probe) return null;
+    var moduleW = Math.max(1, Math.floor(targetBarW / probe.width));
+    return draw(Math.min(moduleW, 8)) || probe;
+  }
 
-    var measure = document.createElement('canvas').getContext('2d');
-    var FONT = '700 34px Arial, Helvetica, sans-serif';
-    measure.font = FONT;
-    var maxW = W - PAD * 2;
-    var words = name.split(/\s+/), lines = [], cur = '';
+  function wrapText(ctx, text, maxW){
+    var words = String(text).split(/\s+/), lines = [], cur = '';
     words.forEach(function(w){
       var t = cur ? cur + ' ' + w : w;
-      if (measure.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; }
+      if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; }
       else cur = t;
     });
     if (cur) lines.push(cur);
+    return lines;
+  }
 
+  function makeLabelCanvas(p){
+    if (!p) return null;
+    var W = 820, PAD = 26, BAR_H = 96;
+    var CODE_FONT = '700 32px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+    var NAME_FONT = '700 36px Arial, Helvetica, sans-serif';
+
+    // Leave room for the Code 128 quiet zone (>= 10 modules of white each side).
+    var bars = makeBarcodeCanvas(p.code, W - PAD * 2 - 112, BAR_H);
+    if (!bars) return null;
+
+    var m = document.createElement('canvas').getContext('2d');
+    m.font = NAME_FONT;
+    var lines = wrapText(m, p.name, W - PAD * 2);
     var lineH = 44;
-    var H = PAD + QR + 26 + lines.length * lineH + PAD;
+
+    var H = PAD + 36 + 12 + bars.height + 16 + lines.length * lineH + PAD;
     var cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     var g = cv.getContext('2d');
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+
+    /* Cut guide, broken either side of the barcode band. A frame that runs
+       unbroken through the bars' rows is read as part of the pattern and the
+       Code 128 decoder then fails outright — these gaps keep the scan line
+       clean while the label still looks like a label. */
+    var y0 = PAD + 36 + 12, y1 = y0 + bars.height, GAP = 14;
     g.strokeStyle = '#000000'; g.lineWidth = 4;
-    g.strokeRect(8, 8, W - 16, H - 16);
-    g.drawImage(qr, (W - QR) / 2, PAD, QR, QR);
+    g.beginPath();
+    g.moveTo(8, 8);           g.lineTo(W - 8, 8);
+    g.moveTo(8, H - 8);       g.lineTo(W - 8, H - 8);
+    g.moveTo(8, 8);           g.lineTo(8, y0 - GAP);
+    g.moveTo(8, y1 + GAP);    g.lineTo(8, H - 8);
+    g.moveTo(W - 8, 8);       g.lineTo(W - 8, y0 - GAP);
+    g.moveTo(W - 8, y1 + GAP); g.lineTo(W - 8, H - 8);
+    g.stroke();
+
     g.fillStyle = '#000000';
-    g.font = FONT;
-    g.textAlign = 'center';
     g.textBaseline = 'top';
-    lines.forEach(function(ln, i){ g.fillText(ln, W / 2, PAD + QR + 26 + i * lineH); });
+    g.textAlign = 'left';
+    g.font = CODE_FONT;
+    g.fillText(p.code, PAD, PAD);                      // short code, top-left
+
+    var y = y0;
+    g.drawImage(bars, Math.round((W - bars.width) / 2), y);   // bars, centred
+
+    y += bars.height + 16;
+    g.textAlign = 'center';
+    g.font = NAME_FONT;
+    lines.forEach(function(ln, i){ g.fillText(ln, W / 2, y + i * lineH); });  // name, readable
     return cv;
   }
 
-  function safeFileName(name){
-    return (name.replace(/[^\w\s.-]+/g, ' ').replace(/\s+/g, ' ').trim() || 'label') + '-qr-label.png';
+  function safeFileName(p){
+    var base = ((p.code ? p.code + ' ' : '') + p.name)
+      .replace(/[^\w\s.-]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return (base || 'label') + '-label.png';
   }
 
   function dataUrlToBlob(dataUrl){
@@ -1858,9 +1999,9 @@
     return new Blob([buf], { type: 'image/png' });
   }
 
-  async function downloadLabel(name){
-    var cv = makeLabelCanvas(name);
-    if (!cv) { toast('Could not generate the QR label — the QR library may still be loading.', 'err'); return; }
+  async function downloadLabel(p){
+    var cv = makeLabelCanvas(p);
+    if (!cv) { toast('Could not generate the label — the barcode library may still be loading.', 'err'); return; }
     var blob = null;
     try {
       blob = await new Promise(function(res){
@@ -1872,13 +2013,13 @@
       try { blob = dataUrlToBlob(cv.toDataURL('image/png')); } catch(e){}
     }
     if (!blob) { toast('Could not generate the PNG on this browser.', 'err'); return; }
-    await saveImage(safeFileName(name), blob, name);
+    await saveImage(safeFileName(p), blob, p.code + ' — ' + p.name);
   }
 
   function renderGallery(){
     var host = $('gal');
     host.innerHTML = '';
-    $('galCount').textContent = state.products.length + (state.products.length === 1 ? ' QR code' : ' QR codes');
+    $('galCount').textContent = state.products.length + (state.products.length === 1 ? ' label' : ' labels');
     if (!state.products.length) {
       host.appendChild(el('div', 'card empty', 'No products yet. Add one above to generate its QR code.'));
       return;
@@ -1898,7 +2039,7 @@
 
       var acts = el('div', 'acts');
       var dl = el('button', '', '⬇ Download PNG');
-      dl.addEventListener('click', function(){ downloadLabel(p.name); });
+      dl.addEventListener('click', function(){ downloadLabel(p); });
       var del = el('button', 'del', 'Delete');
       del.setAttribute('aria-label', 'Delete ' + p.name);
       del.addEventListener('click', function(){ deleteProduct(p); });
@@ -1921,21 +2062,24 @@
   }
 
   /* ---------- add product ---------- */
+  // Returns the new product (so callers can show its code), or null.
   function addProduct(name, stock){
     name = String(name || '').trim().replace(/\s+/g, ' ');
-    if (!name) { toast('Enter a product name first.', 'warn'); return false; }
-    if (findByName(name)) { toast('“' + name + '” already exists.', 'err'); return false; }
+    if (!name) { toast('Enter a product name first.', 'warn'); return null; }
+    if (findByName(name)) { toast('“' + name + '” already exists.', 'err'); return null; }
     var n = parseInt(stock, 10);
     if (!isFinite(n) || n < 0) n = 0;
-    state.products.push({ id: uid(), name: name, stock: n, added: n, reduced: 0 });
+    var p = { id: uid(), name: name, code: nextCode(), stock: n, added: n, reduced: 0 };
+    state.products.push(p);
     save(); renderAll();
-    return true;
+    return p;
   }
   $('addProduct').addEventListener('click', function(){
     var nm = $('newName').value, st = $('newStock').value;
-    if (addProduct(nm, st)) {
+    var added = addProduct(nm, st);
+    if (added) {
       $('newName').value = ''; $('newStock').value = '';
-      toast('Added “' + String(nm).trim().replace(/\s+/g, ' ') + '” with its QR code.', 'ok');
+      toast('Added “' + added.name + '” as ' + added.code + ' — download or print its label.', 'ok', 3600);
       buzz(true);
       $('search').value = '';
       renderList();
@@ -1949,21 +2093,25 @@
   /* ---------- print all labels ---------- */
   $('printAll').addEventListener('click', function(){
     if (!state.products.length) { toast('No products to print.', 'warn'); return; }
+    if (typeof JsBarcode === 'undefined') {
+      toast('The barcode library has not loaded — check your connection and try again.', 'err', 4000);
+      return;
+    }
     var sheet = $('printSheet');
     sheet.innerHTML = '';
     state.products.forEach(function(p){
-      var cv = makeLabelCanvas(p.name);
+      var cv = makeLabelCanvas(p);
       var lbl = el('div', 'lbl');
       if (cv) {
         var img = new Image();
         img.src = cv.toDataURL('image/png');
-        img.alt = p.name;
+        img.alt = p.code + ' ' + p.name;
         lbl.appendChild(img);
       }
       sheet.appendChild(lbl);
     });
     setTimeout(function(){
-      try { window.print(); } catch(e){ toast('Printing is blocked here — use Download PNG on each label.', 'warn'); }
+      try { window.print(); } catch(e){ toast('Printing is blocked here — use Download PNG on each row instead.', 'warn'); }
     }, 220);
   });
 

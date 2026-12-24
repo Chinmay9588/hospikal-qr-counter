@@ -262,11 +262,10 @@
   .prow .cnt.low{color:var(--amber)}
   .prow .cnt.out{color:var(--red)}
   .prow .cntK{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.4px;margin-top:3px}
-  .adj{display:flex;gap:6px;flex:none}
-  .adj button{width:42px;min-height:42px;border-radius:10px;border:1px solid var(--line);font-size:21px;font-weight:700;line-height:1}
-  .adj button.minus{color:var(--red);background:var(--red-s);border-color:#f6d5d5}
-  .adj button.plus{color:var(--green);background:var(--green-s);border-color:#cfe9d8}
-  .iconBtn{width:40px;min-height:40px;border-radius:10px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;background:#fff;flex:none}
+  /* Retired on the Stock Counts card: inline – / + and the QR shortcut.
+     Kept as a hard guard so neither can reappear and leave a gap in .rowActs. */
+  .prow .adj,
+  .prow .iconBtn{display:none!important}
   .utils{display:flex;gap:8px;margin:14px 0 4px;flex-wrap:wrap}
   .utils button{flex:1 1 150px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;color:var(--primary)}
   .utils button.danger{color:var(--red)}
@@ -1551,25 +1550,8 @@
       setBox.appendChild(setIn); setBox.appendChild(setBtn);
       acts.appendChild(setBox);
 
-      var adj = el('div', 'adj');
-      var minus = el('button', 'minus', '–');
-      minus.setAttribute('aria-label', 'Reduce ' + p.name + ' by one');
-      minus.addEventListener('click', function(){ if (applyDelta(p, -1, 'manual')) { beep(true); buzz(true); } });
-      var plus = el('button', 'plus', '+');
-      plus.setAttribute('aria-label', 'Add one to ' + p.name);
-      plus.addEventListener('click', function(){ applyDelta(p, 1, 'manual'); beep(true); buzz(true); });
-      adj.appendChild(minus); adj.appendChild(plus);
-      acts.appendChild(adj);
-
-      var qrJump = el('button', 'iconBtn', '');
-      qrJump.setAttribute('aria-label', 'Go to QR label for ' + p.name);
-      qrJump.innerHTML = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#123b63" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h6"/></svg>';
-      qrJump.addEventListener('click', function(){
-        showTab('qr');
-        var tile = document.querySelector('[data-tile="' + p.id + '"]');
-        if (tile) { tile.scrollIntoView({ block: 'center' }); tile.style.outline = '2px solid var(--primary-2)'; setTimeout(function(){ tile.style.outline = ''; }, 1600); }
-      });
-      acts.appendChild(qrJump);
+      // The inline – / + buttons and the QR shortcut were removed from this card:
+      // the Set input is the only stock control here now.
       row.appendChild(acts);
 
       host.appendChild(row);
